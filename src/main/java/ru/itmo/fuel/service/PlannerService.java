@@ -3,12 +3,13 @@ package ru.itmo.fuel.service;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import ru.itmo.fuel.config.ApiExceptionHandler;
+import ru.itmo.fuel.repository.PlannerDao;
+import ru.itmo.fuel.repository.TripDao;
 import ru.itmo.fuel.security.CurrentUser;
 
 import java.math.BigDecimal;
@@ -42,7 +43,8 @@ public class PlannerService {
     private static final int MAX_ORDERS = 5;
     private static final int MAX_SEARCH_NODES = 20000;
 
-    private final JdbcTemplate jdbc;
+    private final PlannerDao dao;
+    private final TripDao trips;
     private final PlatformTransactionManager transactionManager;
     private final AuditService audit;
 
@@ -217,54 +219,41 @@ public class PlannerService {
     private List<Line> loadLines(List<Integer> requestIds, List<String> reasons) {
         List<Line> result = new ArrayList<>();
         for (Integer requestId : requestIds) {
-            List<Map<String, Object>> req = jdbc.queryForList(
-                    "SELECT status::text AS status FROM fuel_request WHERE id = ?", requestId);
-            if (req.isEmpty()) {
-                throw BusinessException.notFound("Заявка " + requestId);
-            }
-            String status = (String) req.get(0).get("status");
+            String status = dao.findRequestStatus(requestId)
+                    .orElseThrow(() -> BusinessException.notFound("Заявка " + requestId));
             if (!status.equals("submitted") && !status.equals("partially_done")) {
                 reasons.add("Заявка " + requestId + " не ожидает планирования (статус " + status + ")");
                 continue;
             }
-            jdbc.query("""
-                    SELECT l.id, t.station_id, t.product_id, p.name AS product_name, t.number AS tank_number,
-                           l.min_volume, l.max_volume, l.preferred_volume, l.needs_pump,
-                           l.window_start, l.window_end, t.available_volume,
-                           (SELECT coalesce(sum(coalesce(d.accepted_volume, d.planned_volume)), 0)
-                            FROM delivery d
-                            WHERE d.request_line_id = l.id AND d.status NOT IN ('cancelled', 'rejected'))
-                               AS done_or_planned
-                    FROM request_line l JOIN tank t ON t.id = l.tank_id JOIN product p ON p.id = t.product_id
-                    WHERE l.request_id = ? ORDER BY l.id""", rs -> {
-                double done = rs.getDouble("done_or_planned");
-                double min = Math.max(rs.getDouble("min_volume") - done, 0);
-                double max = rs.getDouble("max_volume") - done;
+            for (PlannerDao.RequestLineRow row : dao.findRequestLines(requestId)) {
+                double done = row.doneOrPlanned();
+                double min = Math.max(row.minVolume() - done, 0);
+                double max = row.maxVolume() - done;
                 if (min <= 0) {
-                    return; // минимальная потребность по строке уже обеспечена
+                    continue; // минимальная потребность по строке уже обеспечена
                 }
                 Line l = new Line();
-                l.id = rs.getInt("id");
-                l.stationId = rs.getInt("station_id");
-                l.productId = rs.getInt("product_id");
-                l.productName = rs.getString("product_name");
-                l.tankNumber = rs.getInt("tank_number");
-                l.needsPump = rs.getBoolean("needs_pump");
-                l.windowStart = rs.getObject("window_start", OffsetDateTime.class);
-                l.windowEnd = rs.getObject("window_end", OffsetDateTime.class);
+                l.id = row.id();
+                l.stationId = row.stationId();
+                l.productId = row.productId();
+                l.productName = row.productName();
+                l.tankNumber = row.tankNumber();
+                l.needsPump = row.needsPump();
+                l.windowStart = row.windowStart();
+                l.windowEnd = row.windowEnd();
                 l.min = min;
-                l.max = Math.min(max, rs.getDouble("available_volume"));
+                l.max = Math.min(max, row.tankAvailable());
                 if (l.max < l.min) {
                     reasons.add("Строка заявки " + l.id + " (" + l.productName + ", резервуар " + l.tankNumber
-                            + "): доступный объём резервуара " + rs.getDouble("available_volume")
+                            + "): доступный объём резервуара " + row.tankAvailable()
                             + " л меньше требуемого минимума " + l.min + " л (BR-12)");
-                    return;
+                    continue;
                 }
-                BigDecimal preferred = rs.getBigDecimal("preferred_volume");
+                BigDecimal preferred = row.preferredVolume();
                 double pref = preferred == null ? l.max : preferred.doubleValue() - done;
                 l.target = Math.max(l.min, Math.min(pref, l.max));
                 result.add(l);
-            }, requestId);
+            }
         }
         return result;
     }
@@ -277,10 +266,7 @@ public class PlannerService {
             names.put(l.productId, l.productName);
         }
         need.forEach((productId, volume) -> {
-            List<Double> stock = jdbc.queryForList(
-                    "SELECT available_volume::float8 FROM depot_product WHERE depot_id = ? AND product_id = ?",
-                    Double.class, depotId, productId);
-            double available = stock.isEmpty() ? 0 : stock.get(0);
+            double available = dao.depotStock(depotId, productId);
             if (available < volume) {
                 reasons.add("На нефтебазе недостаточно продукта " + names.get(productId) + ": есть "
                         + available + " л, нужно не менее " + volume + " л");
@@ -289,46 +275,32 @@ public class PlannerService {
     }
 
     private Point loadDepot(int depotId) {
-        List<Point> list = jdbc.query("SELECT id, name, latitude, longitude FROM depot WHERE id = ?",
-                (rs, i) -> {
-                    Point p = new Point();
-                    p.id = rs.getInt("id");
-                    p.name = rs.getString("name");
-                    p.lat = rs.getDouble("latitude");
-                    p.lon = rs.getDouble("longitude");
-                    return p;
-                }, depotId);
-        if (list.isEmpty()) {
-            throw BusinessException.notFound("Нефтебаза");
-        }
-        return list.get(0);
+        return toPoint(dao.findDepot(depotId).orElseThrow(() -> BusinessException.notFound("Нефтебаза")));
     }
 
     private Map<Integer, Point> loadStations(List<Line> lines) {
         Map<Integer, Point> result = new LinkedHashMap<>();
         for (Line l : lines) {
-            if (result.containsKey(l.stationId)) {
-                continue;
+            if (!result.containsKey(l.stationId)) {
+                result.put(l.stationId, toPoint(dao.findStation(l.stationId)));
             }
-            Point p = jdbc.queryForObject(
-                    "SELECT id, name, latitude, longitude, service_minutes FROM station WHERE id = ?",
-                    (rs, i) -> {
-                        Point s = new Point();
-                        s.id = rs.getInt("id");
-                        s.name = rs.getString("name");
-                        s.lat = rs.getDouble("latitude");
-                        s.lon = rs.getDouble("longitude");
-                        s.serviceMinutes = rs.getInt("service_minutes");
-                        return s;
-                    }, l.stationId);
-            result.put(l.stationId, p);
         }
         return result;
     }
 
+    private static Point toPoint(PlannerDao.PointRow row) {
+        Point p = new Point();
+        p.id = row.id();
+        p.name = row.name();
+        p.lat = row.latitude();
+        p.lon = row.longitude();
+        p.serviceMinutes = row.serviceMinutes();
+        return p;
+    }
+
+    /** Кандидаты — бензовозы, которые функция available_trucks считает свободными на время рейса. */
     private List<Truck> loadTrucks(PlanDto dto, OffsetDateTime end, List<String> reasons) {
-        List<Integer> ids = jdbc.queryForList("SELECT truck_id FROM available_trucks(?, ?)", Integer.class,
-                dto.start(), end);
+        List<Integer> ids = dao.availableTrucks(dto.start(), end);
         if (dto.truckId() != null) {
             if (!ids.contains(dto.truckId())) {
                 reasons.add("Выбранный бензовоз недоступен или занят другим рейсом в это время (FR-16)");
@@ -338,32 +310,22 @@ public class PlannerService {
         }
         List<Truck> trucks = new ArrayList<>();
         for (Integer id : ids) {
-            Truck t = jdbc.queryForObject("""
-                    SELECT t.id, t.reg_number, p.has_pump, p.has_meter
-                    FROM truck t JOIN truck_parameters p ON p.truck_id = t.id WHERE t.id = ?""", (rs, i) -> {
-                Truck x = new Truck();
-                x.id = rs.getInt("id");
-                x.regNumber = rs.getString("reg_number");
-                x.hasPump = rs.getBoolean("has_pump");
-                x.hasMeter = rs.getBoolean("has_meter");
-                return x;
-            }, id);
-            jdbc.query("SELECT id, number, capacity FROM compartment WHERE truck_id = ? ORDER BY number", rs -> {
+            PlannerDao.TruckRow row = dao.findTruck(id);
+            Truck t = new Truck();
+            t.id = row.id();
+            t.regNumber = row.regNumber();
+            t.hasPump = row.hasPump();
+            t.hasMeter = row.hasMeter();
+            for (PlannerDao.CompartmentRow cr : dao.findCompartments(id)) {
                 Comp c = new Comp();
-                c.id = rs.getInt("id");
-                c.number = rs.getInt("number");
-                c.capacity = rs.getDouble("capacity");
+                c.id = cr.id();
+                c.number = cr.number();
+                c.capacity = cr.capacity();
+                c.products.addAll(dao.findCompartmentProducts(c.id));
+                for (PlannerDao.VolumeRange r : dao.findLoadingRanges(c.id)) {
+                    c.loadRules.add(new double[]{r.min(), r.max()});
+                }
                 t.comps.add(c);
-            }, id);
-            for (Comp c : t.comps) {
-                c.products.addAll(jdbc.queryForList(
-                        "SELECT product_id FROM compartment_product WHERE compartment_id = ?", Integer.class, c.id));
-                jdbc.query("""
-                        SELECT min_volume, max_volume FROM compartment_fill_rule
-                        WHERE compartment_id = ? AND purpose = 'loading'""",
-                        rs -> {
-                            c.loadRules.add(new double[]{rs.getDouble(1), rs.getDouble(2)});
-                        }, c.id);
             }
             trucks.add(t);
         }
@@ -581,12 +543,7 @@ public class PlannerService {
     // ---------- проверка кандидата в БД ----------
 
     private Integer pickDriver(Integer requested, OffsetDateTime from, OffsetDateTime to) {
-        List<Integer> free = jdbc.queryForList("""
-                SELECT u.id FROM app_user u JOIN app_role r ON r.id = u.role_id
-                WHERE r.name = 'driver' AND u.is_active
-                  AND NOT EXISTS (SELECT 1 FROM trip t WHERE t.driver_id = u.id AND t.status <> 'cancelled'
-                                  AND t.planned_start < ? AND t.planned_end > ?)
-                ORDER BY u.id""", Integer.class, to, from);
+        List<Integer> free = dao.findFreeDrivers(from, to);
         if (requested != null) {
             return free.contains(requested) ? requested : null;
         }
@@ -607,38 +564,26 @@ public class PlannerService {
         try {
             return tx.execute(status -> {
                 audit.setUser(user.id());
-                Integer tripId = jdbc.queryForObject("""
-                                INSERT INTO trip (truck_id, driver_id, depot_id, status, planned_start, planned_end)
-                                VALUES (?, ?, ?, 'draft', ?, ?) RETURNING id""", Integer.class,
-                        truck.id, driverId, dto.depotId(), dto.start(), route.end());
+                int tripId = dao.insertDraftTrip(truck.id, driverId, dto.depotId(), dto.start(), route.end());
                 Map<Integer, Integer> stopIds = new HashMap<>();
                 for (int k = 0; k < route.stations().size(); k++) {
-                    stopIds.put(route.stations().get(k), jdbc.queryForObject("""
-                                    INSERT INTO trip_stop (trip_id, station_id, seq_no, planned_arrival)
-                                    VALUES (?, ?, ?, ?) RETURNING id""", Integer.class,
-                            tripId, route.stations().get(k), k + 1, route.serviceStarts().get(k)));
+                    int stationId = route.stations().get(k);
+                    stopIds.put(stationId, dao.insertStop(tripId, stationId, k + 1, route.serviceStarts().get(k)));
                 }
                 for (Comp c : truck.comps) {
                     if (c.parts.isEmpty()) {
                         continue;
                     }
                     String mode = c.parts.size() > 1 ? "metered" : "full";
-                    Integer loadId = jdbc.queryForObject("""
-                                    INSERT INTO compartment_load (trip_id, compartment_id, product_id, discharge_mode,
-                                                                  planned_volume)
-                                    VALUES (?, ?, ?, ?, ?) RETURNING id""", Integer.class,
-                            tripId, c.id, c.productId, mode, c.load());
+                    int loadId = dao.insertLoad(tripId, c.id, c.productId, mode, c.load());
                     for (double[] part : c.parts) {
                         Line line = lines.get((int) part[0]);
-                        jdbc.update("""
-                                        INSERT INTO delivery (stop_id, request_line_id, compartment_load_id,
-                                                              planned_volume)
-                                        VALUES (?, ?, ?, ?)""",
-                                stopIds.get(line.stationId), line.id, loadId, part[1]);
+                        dao.insertDelivery(stopIds.get(line.stationId), line.id, loadId, part[1]);
                     }
                 }
-                List<String> violations = jdbc.queryForList(
-                        "SELECT rule_code || ': ' || details FROM check_trip_plan(?)", String.class, tripId);
+                // итоговая проверка кандидата — функцией check_trip_plan этапа 2
+                List<String> violations = trips.checkTripPlan(tripId).stream()
+                        .map(v -> v.get("rule_code") + ": " + v.get("details")).toList();
                 if (!violations.isEmpty()) {
                     status.setRollbackOnly();
                     return new Attempt(null, String.join("; ", violations));

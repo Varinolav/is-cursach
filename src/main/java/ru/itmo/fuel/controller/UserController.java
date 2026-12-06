@@ -1,7 +1,6 @@
 package ru.itmo.fuel.controller;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -11,6 +10,7 @@ import ru.itmo.fuel.entity.AppRole;
 import ru.itmo.fuel.entity.AppUser;
 import ru.itmo.fuel.repository.AppRoleRepository;
 import ru.itmo.fuel.repository.AppUserRepository;
+import ru.itmo.fuel.repository.UserDao;
 import ru.itmo.fuel.security.CurrentUser;
 import ru.itmo.fuel.service.BusinessException;
 
@@ -26,7 +26,7 @@ public class UserController {
     private final AppUserRepository users;
     private final AppRoleRepository roles;
     private final PasswordEncoder passwordEncoder;
-    private final JdbcTemplate jdbc;
+    private final UserDao dao;
 
     /** Данные вошедшего пользователя; используется клиентом для проверки логина и пароля. */
     @GetMapping("/auth/me")
@@ -50,18 +50,13 @@ public class UserController {
     @GetMapping("/drivers")
     @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public List<Map<String, Object>> drivers() {
-        return jdbc.queryForList("""
-                SELECT u.id, u.full_name FROM app_user u JOIN app_role r ON r.id = u.role_id
-                WHERE r.name = 'driver' AND u.is_active ORDER BY u.id""");
+        return dao.findActiveDrivers();
     }
 
     @GetMapping("/users")
     @PreAuthorize("hasRole('ADMIN')")
     public List<Map<String, Object>> list() {
-        return jdbc.queryForList("""
-                SELECT u.id, u.login, u.full_name, u.role_id, r.name AS role, u.station_id, u.depot_id,
-                       u.is_active AS active
-                FROM app_user u JOIN app_role r ON r.id = u.role_id ORDER BY u.id""");
+        return dao.findAllWithRoles();
     }
 
     public record UserDto(String login, String password, String fullName, Integer roleId,

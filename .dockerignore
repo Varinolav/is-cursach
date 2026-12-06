@@ -1,5 +1,4 @@
 build
 .gradle
 .idea
-frontend/node_modules
 *.log

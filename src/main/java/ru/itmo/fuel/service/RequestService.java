@@ -1,13 +1,13 @@
 package ru.itmo.fuel.service;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.itmo.fuel.entity.FuelRequest;
 import ru.itmo.fuel.entity.RequestLine;
 import ru.itmo.fuel.entity.Tank;
 import ru.itmo.fuel.repository.FuelRequestRepository;
+import ru.itmo.fuel.repository.RequestDao;
 import ru.itmo.fuel.repository.RequestLineRepository;
 import ru.itmo.fuel.repository.TankRepository;
 import ru.itmo.fuel.security.CurrentUser;
@@ -26,7 +26,7 @@ public class RequestService {
     private final RequestLineRepository lines;
     private final TankRepository tanks;
     private final AuditService audit;
-    private final JdbcTemplate jdbc;
+    private final RequestDao dao;
 
     public record LineDto(Integer tankId, BigDecimal minVolume, BigDecimal maxVolume, BigDecimal preferredVolume,
                           OffsetDateTime windowStart, OffsetDateTime windowEnd, Boolean needsPump) {
@@ -37,23 +37,11 @@ public class RequestService {
 
     /** Список заявок: оператор АЗС видит заявки своей станции, диспетчер и администратор — все. */
     public List<Map<String, Object>> list(CurrentUser user, String status) {
-        String sql = """
-                SELECT r.id, r.station_id, s.name AS station_name, r.status, r.created_at, r.submitted_at,
-                       r.comment,
-                       (SELECT count(*) FROM request_line l WHERE l.request_id = r.id) AS line_count,
-                       (SELECT coalesce(sum(l.min_volume), 0) FROM request_line l WHERE l.request_id = r.id)
-                           AS total_min,
-                       (SELECT coalesce(sum(l.max_volume), 0) FROM request_line l WHERE l.request_id = r.id)
-                           AS total_max
-                FROM fuel_request r JOIN station s ON s.id = r.station_id
-                WHERE (?::int IS NULL OR r.station_id = ?::int)
-                  AND (?::text IS NULL OR r.status::text = ?::text)
-                ORDER BY r.created_at DESC, r.id DESC""";
         Integer stationId = user.is(CurrentUser.STATION_OPERATOR) ? user.stationId() : null;
         if (user.is(CurrentUser.DEPOT_OPERATOR) || user.is(CurrentUser.DRIVER)) {
             throw BusinessException.forbidden();
         }
-        return jdbc.queryForList(sql, stationId, stationId, status, status);
+        return dao.findRequests(stationId, status);
     }
 
     /** Карточка заявки: состояние, строки со степенью исполнения (FR-30), история (FR-32). */
@@ -62,25 +50,9 @@ public class RequestService {
         if (user.is(CurrentUser.STATION_OPERATOR) && !r.getStationId().equals(user.stationId())) {
             throw BusinessException.forbidden();
         }
-        Map<String, Object> result = new LinkedHashMap<>(jdbc.queryForMap("""
-                SELECT r.*, s.name AS station_name FROM fuel_request r JOIN station s ON s.id = r.station_id
-                WHERE r.id = ?""", id));
-        result.put("lines", jdbc.queryForList("""
-                SELECT l.*, t.number AS tank_number, p.name AS product_name, t.available_volume AS tank_available,
-                       (SELECT coalesce(sum(d.accepted_volume), 0) FROM delivery d
-                        WHERE d.request_line_id = l.id AND d.posted_at IS NOT NULL) AS accepted_total,
-                       (SELECT coalesce(sum(d.planned_volume), 0) FROM delivery d
-                        WHERE d.request_line_id = l.id
-                          AND d.status IN ('planned', 'arrived', 'admitted', 'discharging', 'measured'))
-                           AS in_work_total
-                FROM request_line l JOIN tank t ON t.id = l.tank_id JOIN product p ON p.id = t.product_id
-                WHERE l.request_id = ? ORDER BY l.id""", id));
-        result.put("deliveries", jdbc.queryForList("""
-                SELECT d.id, d.status, d.planned_volume, d.dispensed_volume, d.accepted_volume, d.posted_at,
-                       d.request_line_id, s.trip_id, tr.status AS trip_status
-                FROM delivery d JOIN trip_stop s ON s.id = d.stop_id JOIN trip tr ON tr.id = s.trip_id
-                JOIN request_line l ON l.id = d.request_line_id
-                WHERE l.request_id = ? ORDER BY d.id""", id));
+        Map<String, Object> result = new LinkedHashMap<>(dao.findRequestDetails(id));
+        result.put("lines", dao.findLinesWithProgress(id));
+        result.put("deliveries", dao.findDeliveries(id));
         result.put("history", audit.history("fuel_request", id));
         return result;
     }

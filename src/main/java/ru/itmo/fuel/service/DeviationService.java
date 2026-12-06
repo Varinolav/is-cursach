@@ -2,12 +2,12 @@ package ru.itmo.fuel.service;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataAccessException;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import ru.itmo.fuel.config.ApiExceptionHandler;
+import ru.itmo.fuel.repository.DeviationDao;
 import ru.itmo.fuel.security.CurrentUser;
 
 import java.math.BigDecimal;
@@ -25,7 +25,7 @@ import java.util.Set;
 public class DeviationService {
     private static final Set<String> ACTIVE_TRIP = Set.of("approved", "loading", "ready", "in_progress", "suspended");
 
-    private final JdbcTemplate jdbc;
+    private final DeviationDao dao;
     private final AuditService audit;
     private final TripService trips;
     private final PlatformTransactionManager transactionManager;
@@ -37,13 +37,7 @@ public class DeviationService {
     }
 
     public List<Map<String, Object>> list(CurrentUser user) {
-        List<Map<String, Object>> all = jdbc.queryForList("""
-                SELECT dv.*, t.status AS trip_status, t.depot_id, t.driver_id, tk.reg_number,
-                       d.planned_volume AS delivery_planned, s.name AS station_name
-                FROM deviation dv JOIN trip t ON t.id = dv.trip_id JOIN truck tk ON tk.id = t.truck_id
-                LEFT JOIN delivery d ON d.id = dv.delivery_id
-                LEFT JOIN trip_stop ts ON ts.id = d.stop_id LEFT JOIN station s ON s.id = ts.station_id
-                ORDER BY dv.status = 'closed', dv.registered_at DESC""");
+        List<Map<String, Object>> all = dao.findAll();
         if (user.is(CurrentUser.DISPATCHER) || user.is(CurrentUser.ADMIN)) {
             return all;
         }
@@ -74,12 +68,9 @@ public class DeviationService {
                 throw BusinessException.forbidden();
             }
         }
-        Integer id = jdbc.queryForObject("""
-                INSERT INTO deviation (trip_id, delivery_id, type, description)
-                VALUES (?, ?, ?::deviation_type, ?) RETURNING id""", Integer.class,
-                dto.tripId(), dto.deliveryId(), dto.type(), dto.description());
+        int id = dao.insert(dto.tripId(), dto.deliveryId(), dto.type(), dto.description());
         if ("in_progress".equals(trip.get("status"))) {
-            jdbc.update("UPDATE trip SET status = 'suspended' WHERE id = ?", dto.tripId());
+            trips.suspend(dto.tripId());
         }
         return Map.of("id", id);
     }
@@ -96,14 +87,8 @@ public class DeviationService {
         try {
             tx.executeWithoutResult(status -> {
                 status.setRollbackOnly();
-                jdbc.update("CALL resolve_deviation(?, ?::deviation_decision, ?)", id, dto.decision(), dto.volume());
-                result.put("deliveries", jdbc.queryForList("""
-                        SELECT d.id, d.status, d.planned_volume, s.seq_no, st.name AS station_name,
-                               c.number AS compartment_number
-                        FROM delivery d JOIN trip_stop s ON s.id = d.stop_id JOIN station st ON st.id = s.station_id
-                        JOIN compartment_load l ON l.id = d.compartment_load_id
-                        JOIN compartment c ON c.id = l.compartment_id
-                        WHERE s.trip_id = ? ORDER BY s.seq_no, d.id""", deviation.get("trip_id")));
+                dao.resolveDeviation(id, dto.decision(), dto.volume());
+                result.put("deliveries", dao.findTripDeliveries(deviation.get("trip_id")));
             });
             result.put("allowed", true);
             result.put("message", "Решение допустимо: нарушений в оставшейся части рейса нет");
@@ -120,11 +105,8 @@ public class DeviationService {
         audit.setUser(user.id());
         Map<String, Object> deviation = load(id);
         validate(deviation, dto);
-        jdbc.update("CALL resolve_deviation(?, ?::deviation_decision, ?)", id, dto.decision(), dto.volume());
-        int tripId = (Integer) deviation.get("trip_id");
-        if (trips.openDeviations(tripId) == 0) {
-            jdbc.update("UPDATE trip SET status = 'in_progress' WHERE id = ? AND status = 'suspended'", tripId);
-        }
+        dao.resolveDeviation(id, dto.decision(), dto.volume());
+        trips.resumeIfNoOpenDeviations((Integer) deviation.get("trip_id"));
     }
 
     /** Участник фиксирует результат выполнения решения. */
@@ -142,7 +124,7 @@ public class DeviationService {
         if (text == null || text.isBlank()) {
             throw new BusinessException("Опишите результат выполненного действия");
         }
-        jdbc.update("UPDATE deviation SET result = ? WHERE id = ?", text, id);
+        dao.setResult(id, text);
     }
 
     /** Закрытие отклонения после проверки результата диспетчером. */
@@ -156,7 +138,7 @@ public class DeviationService {
         if (deviation.get("result") == null) {
             throw new BusinessException("Участник ещё не зарегистрировал результат выполнения решения");
         }
-        jdbc.update("UPDATE deviation SET status = 'closed', closed_at = now() WHERE id = ?", id);
+        dao.close(id);
     }
 
     private void validate(Map<String, Object> deviation, DecisionDto dto) {
@@ -178,11 +160,6 @@ public class DeviationService {
     }
 
     private Map<String, Object> load(int id) {
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT *, status::text AS status FROM deviation WHERE id = ?", id);
-        if (rows.isEmpty()) {
-            throw BusinessException.notFound("Отклонение");
-        }
-        return rows.get(0);
+        return dao.findById(id).orElseThrow(() -> BusinessException.notFound("Отклонение"));
     }
 }

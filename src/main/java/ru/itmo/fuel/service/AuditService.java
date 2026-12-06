@@ -1,7 +1,7 @@
 package ru.itmo.fuel.service;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.JdbcTemplate;
+import ru.itmo.fuel.repository.AuditDao;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -15,19 +15,14 @@ import java.util.Map;
 @Service
 @RequiredArgsConstructor
 public class AuditService {
-    private final JdbcTemplate jdbc;
+    private final AuditDao dao;
 
     /** Вызывается внутри транзакции: параметр действует до её конца. */
     public void setUser(Integer userId) {
-        jdbc.queryForObject("SELECT set_config('app.user_id', ?, true)", String.class, String.valueOf(userId));
+        dao.setSessionUser(userId);
     }
 
     public List<Map<String, Object>> history(String entityType, int entityId) {
-        return jdbc.queryForList("""
-                SELECT l.performed_at, l.action, l.entity_type, l.entity_id, u.full_name AS user_name,
-                       l.details ->> 'status' AS status
-                FROM operation_log l LEFT JOIN app_user u ON u.id = l.user_id
-                WHERE l.entity_type = ? AND l.entity_id = ?
-                ORDER BY l.id""", entityType, entityId);
+        return dao.findHistory(entityType, entityId);
     }
 }
