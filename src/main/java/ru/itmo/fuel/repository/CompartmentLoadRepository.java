@@ -34,7 +34,7 @@ public interface CompartmentLoadRepository extends JpaRepository<CompartmentLoad
             ORDER BY c.number""", nativeQuery = true)
     List<String> findMismatches(int tripId);
 
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying
     @Query(value = "UPDATE compartment_load SET actual_volume = :volume WHERE id = :loadId AND trip_id = :tripId",
             nativeQuery = true)
     int setActualVolume(int tripId, int loadId, BigDecimal volume);

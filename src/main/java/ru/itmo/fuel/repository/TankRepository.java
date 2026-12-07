@@ -11,7 +11,7 @@ import java.math.BigDecimal;
 public interface TankRepository extends JpaRepository<Tank, Integer> {
 
     /** Оприходование принятого объёма: остаток растёт, доступный для приёма объём уменьшается. */
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying
     @Query(value = """
             UPDATE tank SET current_volume = least(current_volume + :volume, capacity),
                             available_volume = greatest(available_volume - :volume, 0),

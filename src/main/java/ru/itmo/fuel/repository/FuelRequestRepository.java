@@ -25,7 +25,7 @@ public interface FuelRequestRepository extends JpaRepository<FuelRequest, Intege
     List<RequestSummaryDto> findSummaries(Integer stationId, String status);
 
     /** Заявки рейса переходят в исполнение при выезде бензовоза. */
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying
     @Query(value = """
             UPDATE fuel_request SET status = 'in_progress'
             WHERE status = 'planned' AND id IN (
@@ -35,7 +35,7 @@ public interface FuelRequestRepository extends JpaRepository<FuelRequest, Intege
     void markInProgressByTrip(int tripId);
 
     /** Запланированная заявка без действующих поставок снова ожидает планирования. */
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying
     @Query(value = """
             UPDATE fuel_request r SET status = 'submitted'
             WHERE r.id = :requestId AND r.status = 'planned'

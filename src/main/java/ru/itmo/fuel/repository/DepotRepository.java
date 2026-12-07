@@ -11,7 +11,7 @@ import java.math.BigDecimal;
 public interface DepotRepository extends JpaRepository<Depot, Integer> {
 
     /** Списание загруженного топлива с запаса нефтебазы; 0 — запаса не хватает. */
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying
     @Query(value = """
             UPDATE depot_product SET available_volume = available_volume - :volume
             WHERE depot_id = :depotId AND product_id = :productId AND available_volume >= :volume""",

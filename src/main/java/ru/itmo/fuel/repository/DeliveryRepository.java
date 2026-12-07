@@ -16,11 +16,11 @@ public interface DeliveryRepository extends JpaRepository<Delivery, Integer> {
 
     // ---------- процедуры PL/pgSQL ----------
 
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying
     @Query(value = "CALL admit_discharge(:deliveryId)", nativeQuery = true)
     void admitDischarge(int deliveryId);
 
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying
     @Query(value = "CALL accept_delivery(:deliveryId, :volume)", nativeQuery = true)
     void acceptDelivery(int deliveryId, BigDecimal volume);
 
@@ -67,23 +67,23 @@ public interface DeliveryRepository extends JpaRepository<Delivery, Integer> {
 
     // ---------- изменения состояния ----------
 
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying
     @Query(value = "UPDATE delivery SET status = 'arrived' WHERE stop_id = :stopId AND status = 'planned'",
             nativeQuery = true)
     void markArrived(int stopId);
 
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying
     @Query(value = "UPDATE delivery SET status = 'discharging', started_at = now() WHERE id = :deliveryId",
             nativeQuery = true)
     void startDischarge(int deliveryId);
 
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying
     @Query(value = """
             UPDATE delivery SET status = 'measured', dispensed_volume = :volume, finished_at = now()
             WHERE id = :deliveryId""", nativeQuery = true)
     void finishDischarge(int deliveryId, BigDecimal volume);
 
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying
     @Query(value = """
             UPDATE delivery SET status = 'cancelled'
             WHERE stop_id IN (SELECT id FROM trip_stop WHERE trip_id = :tripId)""", nativeQuery = true)

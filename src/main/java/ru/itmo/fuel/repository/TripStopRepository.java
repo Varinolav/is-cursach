@@ -20,7 +20,7 @@ public interface TripStopRepository extends JpaRepository<TripStop, Integer> {
 
     boolean existsByTripIdAndStationId(Integer tripId, Integer stationId);
 
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying
     @Query(value = "UPDATE trip_stop SET actual_arrival = now() WHERE id = :stopId", nativeQuery = true)
     void markArrival(int stopId);
 }

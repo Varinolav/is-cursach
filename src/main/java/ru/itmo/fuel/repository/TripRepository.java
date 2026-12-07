@@ -18,11 +18,11 @@ public interface TripRepository extends JpaRepository<Trip, Integer> {
     @Query(value = "SELECT rule_code, details FROM check_trip_plan(:tripId)", nativeQuery = true)
     List<PlanViolationDto> checkTripPlan(int tripId);
 
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying
     @Query(value = "CALL approve_trip(:tripId)", nativeQuery = true)
     void approveTrip(int tripId);
 
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying
     @Query(value = "CALL complete_trip(:tripId, CAST(:residualAction AS residual_action))", nativeQuery = true)
     void completeTrip(int tripId, String residualAction);
 
@@ -68,16 +68,16 @@ public interface TripRepository extends JpaRepository<Trip, Integer> {
 
     // ---------- изменения состояния ----------
 
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying
     @Query(value = "UPDATE trip SET status = CAST(:status AS trip_status) WHERE id = :tripId", nativeQuery = true)
     void setStatus(int tripId, String status);
 
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying
     @Query(value = "UPDATE trip SET status = 'in_progress' WHERE id = :tripId AND status = 'suspended'",
             nativeQuery = true)
     void resumeIfSuspended(int tripId);
 
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying
     @Query(value = "UPDATE trip SET status = 'in_progress', actual_start = now() WHERE id = :tripId",
             nativeQuery = true)
     void markStarted(int tripId);

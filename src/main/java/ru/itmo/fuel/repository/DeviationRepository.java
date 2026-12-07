@@ -13,7 +13,7 @@ import java.util.List;
 public interface DeviationRepository extends JpaRepository<Deviation, Integer> {
 
     /** Решение по отклонению: процедура перестраивает оставшуюся часть плана или отклоняет решение. */
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying
     @Query(value = """
             CALL resolve_deviation(:deviationId, CAST(:decision AS deviation_decision), CAST(:volume AS numeric))""",
             nativeQuery = true)
@@ -44,11 +44,11 @@ public interface DeviationRepository extends JpaRepository<Deviation, Integer> {
 
     boolean existsByTripIdAndTypeAndStatusIn(Integer tripId, String type, List<String> statuses);
 
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying
     @Query(value = "UPDATE deviation SET result = :result WHERE id = :id", nativeQuery = true)
     void setResult(int id, String result);
 
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying
     @Query(value = "UPDATE deviation SET status = 'closed', closed_at = now() WHERE id = :id", nativeQuery = true)
     void close(int id);
 }
