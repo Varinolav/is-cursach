@@ -3,11 +3,11 @@ package ru.itmo.fuel.repository;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import ru.itmo.fuel.dto.DeviationDto;
 import ru.itmo.fuel.entity.Deviation;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.Map;
 
 /** Отклонения. Вызывает процедуру resolve_deviation этапа 2. */
 public interface DeviationRepository extends JpaRepository<Deviation, Integer> {
@@ -19,23 +19,26 @@ public interface DeviationRepository extends JpaRepository<Deviation, Integer> {
             nativeQuery = true)
     void resolveDeviation(int deviationId, String decision, BigDecimal volume);
 
-    @Query(value = """
-            SELECT dv.id, dv.trip_id, dv.delivery_id, dv.type::text AS type, dv.description,
-                   dv.status::text AS status, dv.decision::text AS decision, dv.result,
-                   dv.registered_at, dv.decided_at, dv.closed_at,
-                   t.status::text AS trip_status, t.depot_id, t.driver_id, tk.reg_number,
-                   d.planned_volume AS delivery_planned, s.name AS station_name
-            FROM deviation dv JOIN trip t ON t.id = dv.trip_id JOIN truck tk ON tk.id = t.truck_id
-            LEFT JOIN delivery d ON d.id = dv.delivery_id
-            LEFT JOIN trip_stop ts ON ts.id = d.stop_id LEFT JOIN station s ON s.id = ts.station_id
-            ORDER BY dv.status = 'closed', dv.registered_at DESC""", nativeQuery = true)
-    List<Map<String, Object>> findAllWithTrip();
+    /** Все отклонения: сначала незакрытые, новые выше. */
+    @Query("""
+            SELECT new ru.itmo.fuel.dto.DeviationDto(dv.id, dv.tripId, dv.deliveryId, dv.type, dv.description,
+                   dv.status, dv.decision, dv.result, dv.registeredAt, dv.decidedAt, dv.closedAt, t.status,
+                   tk.regNumber, d.plannedVolume, s.name)
+            FROM Deviation dv JOIN Trip t ON t.id = dv.tripId JOIN Truck tk ON tk.id = t.truckId
+            LEFT JOIN Delivery d ON d.id = dv.deliveryId LEFT JOIN TripStop ts ON ts.id = d.stopId
+            LEFT JOIN Station s ON s.id = ts.stationId
+            ORDER BY CASE WHEN dv.status = 'closed' THEN 1 ELSE 0 END, dv.registeredAt DESC""")
+    List<DeviationDto> findAllDtos();
 
-    @Query(value = """
-            SELECT id, trip_id, delivery_id, type::text AS type, description, status::text AS status,
-                   decision::text AS decision, result, registered_at, decided_at, closed_at
-            FROM deviation WHERE trip_id = :tripId ORDER BY id""", nativeQuery = true)
-    List<Map<String, Object>> findByTrip(int tripId);
+    @Query("""
+            SELECT new ru.itmo.fuel.dto.DeviationDto(dv.id, dv.tripId, dv.deliveryId, dv.type, dv.description,
+                   dv.status, dv.decision, dv.result, dv.registeredAt, dv.decidedAt, dv.closedAt, t.status,
+                   tk.regNumber, d.plannedVolume, s.name)
+            FROM Deviation dv JOIN Trip t ON t.id = dv.tripId JOIN Truck tk ON tk.id = t.truckId
+            LEFT JOIN Delivery d ON d.id = dv.deliveryId LEFT JOIN TripStop ts ON ts.id = d.stopId
+            LEFT JOIN Station s ON s.id = ts.stationId
+            WHERE dv.tripId = :tripId ORDER BY dv.id""")
+    List<DeviationDto> findDtosByTrip(int tripId);
 
     long countByTripIdAndStatus(Integer tripId, String status);
 

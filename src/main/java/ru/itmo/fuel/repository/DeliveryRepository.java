@@ -3,12 +3,13 @@ package ru.itmo.fuel.repository;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import ru.itmo.fuel.dto.DeliveryDto;
+import ru.itmo.fuel.dto.PreviewDeliveryDto;
+import ru.itmo.fuel.dto.RequestDeliveryDto;
 import ru.itmo.fuel.entity.Delivery;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 
 /** Поставки. Вызывает процедуры admit_discharge и accept_delivery этапа 2. */
 public interface DeliveryRepository extends JpaRepository<Delivery, Integer> {
@@ -25,50 +26,44 @@ public interface DeliveryRepository extends JpaRepository<Delivery, Integer> {
 
     // ---------- чтение ----------
 
-    /** Поставка вместе с рейсом, АЗС и резервуаром. */
-    @Query(value = """
-            SELECT d.id, d.stop_id, d.request_line_id, d.compartment_load_id, d.status::text AS status,
-                   d.planned_volume, d.dispensed_volume, d.accepted_volume,
-                   s.trip_id, s.station_id, rl.tank_id, t.available_volume AS tank_available
-            FROM delivery d JOIN trip_stop s ON s.id = d.stop_id
-            JOIN request_line rl ON rl.id = d.request_line_id JOIN tank t ON t.id = rl.tank_id
-            WHERE d.id = :id""", nativeQuery = true)
-    Optional<Map<String, Object>> findWithTrip(int id);
-
-    @Query(value = """
-            SELECT d.id, d.stop_id, d.request_line_id, d.compartment_load_id, d.status::text AS status,
-                   d.planned_volume, d.dispensed_volume, d.accepted_volume, d.started_at, d.finished_at, d.posted_at,
-                   c.number AS compartment_number, p.name AS product_name, t.number AS tank_number,
-                   t.id AS tank_id, t.available_volume AS tank_available, t.current_volume AS tank_current,
-                   t.capacity AS tank_capacity, rl.request_id, rl.needs_pump, l.discharge_mode::text AS discharge_mode
-            FROM delivery d JOIN compartment_load l ON l.id = d.compartment_load_id
-            JOIN compartment c ON c.id = l.compartment_id JOIN product p ON p.id = l.product_id
-            JOIN request_line rl ON rl.id = d.request_line_id JOIN tank t ON t.id = rl.tank_id
-            WHERE d.stop_id = :stopId ORDER BY d.id""", nativeQuery = true)
-    List<Map<String, Object>> findByStop(int stopId);
+    @Query("""
+            SELECT new ru.itmo.fuel.dto.DeliveryDto(d.id, d.status, d.plannedVolume, d.dispensedVolume,
+                   d.acceptedVolume, d.startedAt, d.finishedAt, d.postedAt, rl.requestId, d.requestLineId,
+                   t.id, t.number, t.availableVolume, t.currentVolume, t.capacity, c.number, p.name,
+                   l.dischargeMode, rl.needsPump)
+            FROM Delivery d JOIN CompartmentLoad l ON l.id = d.compartmentLoadId
+            JOIN Compartment c ON c.id = l.compartmentId JOIN Product p ON p.id = l.productId
+            JOIN RequestLine rl ON rl.id = d.requestLineId JOIN Tank t ON t.id = rl.tankId
+            WHERE d.stopId = :stopId ORDER BY d.id""")
+    List<DeliveryDto> findDtosByStop(int stopId);
 
     /** Поставки рейса по порядку остановок — оставшийся план после решения по отклонению. */
-    @Query(value = """
-            SELECT d.id, d.status::text AS status, d.planned_volume, s.seq_no, st.name AS station_name,
-                   c.number AS compartment_number
-            FROM delivery d JOIN trip_stop s ON s.id = d.stop_id JOIN station st ON st.id = s.station_id
-            JOIN compartment_load l ON l.id = d.compartment_load_id
-            JOIN compartment c ON c.id = l.compartment_id
-            WHERE s.trip_id = :tripId ORDER BY s.seq_no, d.id""", nativeQuery = true)
-    List<Map<String, Object>> findByTrip(int tripId);
+    @Query("""
+            SELECT new ru.itmo.fuel.dto.PreviewDeliveryDto(d.id, d.status, d.plannedVolume, s.seqNo, st.name,
+                   c.number)
+            FROM Delivery d JOIN TripStop s ON s.id = d.stopId JOIN Station st ON st.id = s.stationId
+            JOIN CompartmentLoad l ON l.id = d.compartmentLoadId JOIN Compartment c ON c.id = l.compartmentId
+            WHERE s.tripId = :tripId ORDER BY s.seqNo, d.id""")
+    List<PreviewDeliveryDto> findPreviewByTrip(int tripId);
 
-    @Query(value = """
-            SELECT d.id, d.status::text AS status, d.planned_volume, d.dispensed_volume, d.accepted_volume,
-                   d.posted_at, d.request_line_id, s.trip_id, tr.status::text AS trip_status
-            FROM delivery d JOIN trip_stop s ON s.id = d.stop_id JOIN trip tr ON tr.id = s.trip_id
-            JOIN request_line l ON l.id = d.request_line_id
-            WHERE l.request_id = :requestId ORDER BY d.id""", nativeQuery = true)
-    List<Map<String, Object>> findByRequest(int requestId);
+    @Query("""
+            SELECT new ru.itmo.fuel.dto.RequestDeliveryDto(d.id, d.status, d.plannedVolume, d.dispensedVolume,
+                   d.acceptedVolume, d.postedAt, d.requestLineId, s.tripId, tr.status)
+            FROM Delivery d JOIN TripStop s ON s.id = d.stopId JOIN Trip tr ON tr.id = s.tripId
+            JOIN RequestLine l ON l.id = d.requestLineId
+            WHERE l.requestId = :requestId ORDER BY d.id""")
+    List<RequestDeliveryDto> findDtosByRequest(int requestId);
 
-    @Query(value = """
-            SELECT DISTINCT rl.request_id FROM delivery d JOIN trip_stop s ON s.id = d.stop_id
-            JOIN request_line rl ON rl.id = d.request_line_id WHERE s.trip_id = :tripId""", nativeQuery = true)
+    @Query("""
+            SELECT DISTINCT rl.requestId FROM Delivery d JOIN TripStop s ON s.id = d.stopId
+            JOIN RequestLine rl ON rl.id = d.requestLineId WHERE s.tripId = :tripId""")
     List<Integer> findRequestIdsByTrip(int tripId);
+
+    /** Объём по строке заявки, который уже принят или запланирован в действующих рейсах. */
+    @Query("""
+            SELECT coalesce(sum(coalesce(d.acceptedVolume, d.plannedVolume)), 0) FROM Delivery d
+            WHERE d.requestLineId = :requestLineId AND d.status NOT IN ('cancelled', 'rejected')""")
+    BigDecimal sumDoneOrPlanned(int requestLineId);
 
     // ---------- изменения состояния ----------
 

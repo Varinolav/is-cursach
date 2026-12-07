@@ -5,14 +5,13 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.math.BigDecimal;
-import java.time.OffsetDateTime;
 
 /** Ось или группа осей бензовоза. */
 @Getter
 @Setter
 @Entity
 @Table(name = "axle_group")
-public class AxleGroup implements Identified {
+public class AxleGroup {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;

@@ -4,13 +4,12 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import ru.itmo.fuel.dto.*;
 import ru.itmo.fuel.security.CurrentUser;
 import ru.itmo.fuel.service.PlannerService;
 import ru.itmo.fuel.service.TripService;
 
-import java.math.BigDecimal;
 import java.util.List;
-import java.util.Map;
 
 /** Планирование (UC-01) и исполнение рейса (UC-02). */
 @RestController
@@ -20,19 +19,13 @@ public class TripController {
     private final TripService trips;
     private final PlannerService planner;
 
-    public record VolumeDto(BigDecimal volume) {
-    }
-
-    public record CompleteDto(String residualAction) {
-    }
-
     @GetMapping("/trips")
-    public List<Map<String, Object>> list(@AuthenticationPrincipal CurrentUser user) {
+    public List<TripSummaryDto> list(@AuthenticationPrincipal CurrentUser user) {
         return trips.list(user);
     }
 
     @GetMapping("/trips/{id}")
-    public Map<String, Object> get(@AuthenticationPrincipal CurrentUser user, @PathVariable int id) {
+    public TripDetailsDto get(@AuthenticationPrincipal CurrentUser user, @PathVariable int id) {
         return trips.get(user, id);
     }
 
@@ -40,8 +33,7 @@ public class TripController {
 
     @PostMapping("/trips/plan")
     @PreAuthorize("hasRole('DISPATCHER')")
-    public Map<String, Object> plan(@AuthenticationPrincipal CurrentUser user,
-                                    @RequestBody PlannerService.PlanDto dto) {
+    public PlanResultDto plan(@AuthenticationPrincipal CurrentUser user, @RequestBody PlanInput dto) {
         return planner.plan(user, dto);
     }
 
@@ -60,7 +52,7 @@ public class TripController {
     @PostMapping("/trips/{id}/complete")
     @PreAuthorize("hasRole('DISPATCHER')")
     public void complete(@AuthenticationPrincipal CurrentUser user, @PathVariable int id,
-                         @RequestBody CompleteDto dto) {
+                         @RequestBody CompleteInput dto) {
         trips.complete(user, id, dto.residualAction());
     }
 
@@ -75,7 +67,7 @@ public class TripController {
     @PutMapping("/trips/{id}/loads/{loadId}")
     @PreAuthorize("hasRole('DEPOT_OPERATOR')")
     public void setActual(@AuthenticationPrincipal CurrentUser user, @PathVariable int id, @PathVariable int loadId,
-                          @RequestBody VolumeDto dto) {
+                          @RequestBody VolumeInput dto) {
         trips.setActualVolume(user, id, loadId, dto.volume());
     }
 
@@ -107,8 +99,8 @@ public class TripController {
 
     @PostMapping("/deliveries/{id}/finish")
     @PreAuthorize("hasRole('DRIVER')")
-    public Map<String, Object> finishDischarge(@AuthenticationPrincipal CurrentUser user, @PathVariable int id,
-                                               @RequestBody VolumeDto dto) {
+    public DischargeResultDto finishDischarge(@AuthenticationPrincipal CurrentUser user, @PathVariable int id,
+                                              @RequestBody VolumeInput dto) {
         return trips.finishDischarge(user, id, dto.volume());
     }
 
@@ -122,7 +114,7 @@ public class TripController {
 
     @PostMapping("/deliveries/{id}/accept")
     @PreAuthorize("hasRole('STATION_OPERATOR')")
-    public void accept(@AuthenticationPrincipal CurrentUser user, @PathVariable int id, @RequestBody VolumeDto dto) {
+    public void accept(@AuthenticationPrincipal CurrentUser user, @PathVariable int id, @RequestBody VolumeInput dto) {
         trips.accept(user, id, dto.volume());
     }
 }

@@ -4,9 +4,9 @@
 
 | Уровень | Пакет | Назначение |
 |---|---|---|
-| Представление (REST API) | `controller`, `security` | приём HTTP-запросов, аутентификация, проверка роли (`@PreAuthorize`) |
+| Представление (REST API) | `controller`, `security`, `dto` | приём HTTP-запросов, аутентификация, проверка роли (`@PreAuthorize`); контроллеры принимают и возвращают только DTO (record), сущности наружу не отдаются |
 | Бизнес-логика | `service` | прецеденты UC-01 – UC-03: права участников, переходы состояний, планирование, транзакции |
-| Хранение | `repository`, `entity` | доступ к PostgreSQL: JPA-сущности и репозитории Spring Data; простые операции — производные методы (`findBy…`, `save`), сложные выборки и вызовы функций/процедур PL/pgSQL — нативные `@Query` |
+| Хранение | `repository`, `entity` | доступ к PostgreSQL: JPA-сущности и репозитории Spring Data; простые операции — производные методы (`findBy…`, `save`), выборки для API — JPQL-запросы с `SELECT new …Dto(…)`, вызовы функций/процедур PL/pgSQL — нативные `@Query` |
 | База данных | `db/migration` | таблицы, триггеры, функции и процедуры этапа 2 (Flyway, V1–V5) |
 
 Правила BR-01 – BR-13 проверяются в БД: триггерами при изменении данных и функциями/процедурами
@@ -29,41 +29,55 @@ classDiagram
 
     %% ---------- представление ----------
     class RequestController {
-        +list(status)
-        +get(id)
-        +create(RequestDto)
-        +update(id, RequestDto)
+        +list(status) List~RequestSummaryDto~
+        +get(id) RequestDetailsDto
+        +create(RequestInput) IdDto
+        +update(id, RequestInput)
         +submit(id)
         +cancel(id)
     }
     class TripController {
-        +plan(PlanDto)
+        +list() List~TripSummaryDto~
+        +get(id) TripDetailsDto
+        +plan(PlanInput) PlanResultDto
         +approve(id) / cancel(id)
         +startLoading(id) / setActualVolume(id, loadId, volume) / confirmLoading(id)
         +depart(id) / arrive(stopId)
-        +admit(deliveryId) / startDischarge(deliveryId) / finishDischarge(deliveryId, volume)
+        +admit(deliveryId) / startDischarge(deliveryId) / finishDischarge(deliveryId, VolumeInput) DischargeResultDto
         +accept(deliveryId, volume)
         +complete(id, residualAction)
     }
     class DeviationController {
-        +list()
-        +register(DeviationDto)
-        +preview(id, DecisionDto)
-        +decide(id, DecisionDto)
-        +result(id, text)
+        +list() List~DeviationDto~
+        +register(DeviationInput) IdDto
+        +preview(id, DecisionInput) PreviewDto
+        +decide(id, DecisionInput)
+        +result(id, ResultInput)
         +close(id)
     }
     class TankController {
-        +measure(id, Measurement)
-    }
-    class CrudController~T~ {
-        <<abstract>>
-        +list() / get(id) / create(T) / update(id, T) / delete(id)
+        +list() / create / update / delete
+        +measure(id, MeasurementInput) TankDto
     }
     class ReferenceControllers {
         <<справочники>>
-        Product, Depot, Station, Compartment, AxleGroup,
-        CompartmentFillRule, Link, Truck, User
+        Product, Depot, Station, Compartment, AxleGroup, CompartmentFillRule:
+        +list() List~XDto~ / create(XDto) / update(id, XDto) / delete(id)
+    }
+    class TruckController {
+        +list() List~TruckDto~
+        +available(from, to) List~AvailableTruckDto~
+        +create / update / delete
+    }
+    class UserController {
+        +me() CurrentUserDto
+        +roles() / drivers() / list() / create(UserInput) / update(id, UserInput)
+    }
+    class Dto {
+        <<record: dto>>
+        RequestSummaryDto, RequestDetailsDto, TripSummaryDto, TripDetailsDto,
+        DeliveryDto, DeviationDto, PreviewDto, ProductDto, DepotDto, ...
+        RequestInput, PlanInput, DeviationInput, DecisionInput, ...
     }
     class SecurityConfig {
         +filterChain(HttpSecurity)
@@ -85,7 +99,7 @@ classDiagram
         +cancel(user, id)
     }
     class PlannerService {
-        +plan(user, PlanDto) tripId
+        +plan(user, PlanInput) PlanResultDto
         -buildRoutes()
         -allocate(truck, lines) boolean
         -tryCandidate() Attempt
@@ -107,6 +121,21 @@ classDiagram
         +result(user, id, text)
         +close(user, id)
     }
+    class CatalogService {
+        +products / depots / stations / axleGroups / compartments / fillRules
+        +saveX(id, XDto) / deleteX(id)
+    }
+    class TankService {
+        +list() / save(id, TankDto) / delete(id)
+        +measure(user, id, MeasurementInput)
+    }
+    class TruckService {
+        +list() / available(from, to) / save(id, TruckDto) / delete(id)
+    }
+    class UserService {
+        +me(user) / roles() / drivers() / list()
+        +create(UserInput) / update(id, UserInput)
+    }
     class AuditService {
         +setUser(userId)
         +history(entityType, id)
@@ -125,34 +154,35 @@ classDiagram
         +checkTripPlan(tripId) check_trip_plan
         +approveTrip(tripId) approve_trip
         +completeTrip(tripId, residual) complete_trip
-        +findTrips / findDetails / setStatus / markStarted ...
+        +findSummaries() List~TripSummaryDto~ / setStatus / markStarted ...
     }
     class DeliveryRepository {
         <<interface>>
         +admitDischarge(id) admit_discharge
         +acceptDelivery(id, volume) accept_delivery
-        +findWithTrip / findByStop / startDischarge / finishDischarge ...
+        +findDtosByStop() List~DeliveryDto~ / findPreviewByTrip / startDischarge ...
     }
     class DeviationRepository {
         <<interface>>
         +resolveDeviation(id, decision, volume) resolve_deviation
-        +findAllWithTrip / countByTripIdAndStatus / setResult / close
+        +findAllDtos() List~DeviationDto~ / countByTripIdAndStatus / setResult / close
     }
     class TruckRepository {
         <<interface>>
         +findAvailable(from, to) available_trucks
         +findAvailableIds(from, to) available_trucks
-        +findAllWithParameters()
+        +findAllDtos() List~TruckDto~
     }
     class OtherRepositories {
         <<interface>>
         TripStop, CompartmentLoad, FuelRequest, RequestLine, Tank,
-        DepotProduct, AppUser, OperationLog, Compartment, Station, ...
+        Depot, AppUser, OperationLog, Compartment, Station, ...
     }
     class Entities {
         <<entity>>
         Trip, TripStop, CompartmentLoad, Delivery, Deviation, OperationLog,
         FuelRequest, RequestLine, Tank, Station, Depot, Product, Truck, ...
+        Depot.stock, Compartment.productIds, Compartment.axleLoadShares — @ElementCollection
     }
 
     %% ---------- база данных ----------
@@ -177,10 +207,18 @@ classDiagram
     TripController --> TripService
     TripController --> PlannerService
     DeviationController --> DeviationService
-    TankController --> OtherRepositories
-    CrudController <|-- ReferenceControllers
-    ReferenceControllers --> OtherRepositories
-    ReferenceControllers --> TruckRepository
+    TankController --> TankService
+    ReferenceControllers --> CatalogService
+    TruckController --> TruckService
+    UserController --> UserService
+    RequestController ..> Dto
+    TripController ..> Dto
+    DeviationController ..> Dto
+    ReferenceControllers ..> Dto
+    CatalogService --> OtherRepositories
+    TankService --> OtherRepositories
+    TruckService --> TruckRepository
+    UserService --> OtherRepositories
     SecurityConfig --> OtherRepositories
     SecurityConfig ..> CurrentUser
 
@@ -212,6 +250,9 @@ classDiagram
     JpaRepository <|-- TruckRepository
     JpaRepository <|-- OtherRepositories
     JpaRepository ..> Entities
+    TripRepository ..> Dto
+    DeliveryRepository ..> Dto
+    DeviationRepository ..> Dto
     TripRepository --> PlPgSql
     DeliveryRepository --> PlPgSql
     DeviationRepository --> PlPgSql
@@ -245,3 +286,13 @@ FR-25), `log_change` (журнал операций, FR-32; автора зад�
   (`REQUIRES_NEW`) и проверяется `check_trip_plan`; недопустимый кандидат откатывается.
 * `DeviationService.preview` — решение применяется процедурой `resolve_deviation` в транзакции,
   которая всегда откатывается: диспетчер видит пересчитанный план без сохранения.
+
+## DTO и таблицы связей
+
+* Контроллеры не возвращают сущности: ответы — record-классы пакета `dto` (`…Dto`), тела запросов —
+  `…Input`. Списки и карточки собираются JPQL-запросами с конструктором DTO, например
+  `SELECT new ru.itmo.fuel.dto.TripSummaryDto(…) FROM Trip t JOIN Truck tk ON tk.id = t.truckId …`.
+* Таблицы связей без собственного смысла не имеют отдельных сущностей и составных ключей:
+  `depot_product` — `Map<Integer, BigDecimal> Depot.stock`, `compartment_product` —
+  `Set<Integer> Compartment.productIds`, `compartment_axle_load` — `Map<Integer, BigDecimal>
+  Compartment.axleLoadShares` (`@ElementCollection`).

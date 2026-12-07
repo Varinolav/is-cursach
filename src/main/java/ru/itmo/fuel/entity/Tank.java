@@ -12,7 +12,7 @@ import java.time.OffsetDateTime;
 @Setter
 @Entity
 @Table(name = "tank")
-public class Tank implements Identified {
+public class Tank {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;

@@ -8,6 +8,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import ru.itmo.fuel.config.ApiExceptionHandler;
+import ru.itmo.fuel.dto.PlanInput;
+import ru.itmo.fuel.dto.PlanResultDto;
 import ru.itmo.fuel.entity.*;
 import ru.itmo.fuel.repository.*;
 import ru.itmo.fuel.security.CurrentUser;
@@ -45,13 +47,13 @@ public class PlannerService {
 
     private final FuelRequestRepository requests;
     private final RequestLineRepository requestLines;
+    private final TankRepository tanks;
+    private final ProductRepository products;
     private final DepotRepository depots;
-    private final DepotProductRepository depotProducts;
     private final StationRepository stations;
     private final TruckRepository trucks;
     private final TruckParametersRepository truckParameters;
     private final CompartmentRepository compartments;
-    private final CompartmentProductRepository compartmentProducts;
     private final CompartmentFillRuleRepository fillRules;
     private final AppUserRepository users;
     private final TripRepository trips;
@@ -60,10 +62,6 @@ public class PlannerService {
     private final DeliveryRepository deliveries;
     private final PlatformTransactionManager transactionManager;
     private final AuditService audit;
-
-    public record PlanDto(List<Integer> requestIds, Integer depotId, OffsetDateTime start,
-                          Integer truckId, Integer driverId) {
-    }
 
     // ---------- исходные данные ----------
 
@@ -165,7 +163,7 @@ public class PlannerService {
 
     // ---------- точка входа ----------
 
-    public Map<String, Object> plan(CurrentUser user, PlanDto dto) {
+    public PlanResultDto plan(CurrentUser user, PlanInput dto) {
         if (dto.requestIds() == null || dto.requestIds().isEmpty()) {
             throw new BusinessException("Выберите хотя бы одну заявку");
         }
@@ -214,7 +212,7 @@ public class PlannerService {
                 }
                 Attempt attempt = tryCandidate(user, dto, truck, driverId, route, ordered);
                 if (attempt.tripId() != null) {
-                    return Map.of("trip_id", attempt.tripId());
+                    return new PlanResultDto(attempt.tripId());
                 }
                 reasons.add("Бензовоз " + truck.regNumber + ", порядок АЗС " + routeNames(route, stations)
                         + ": " + attempt.problem());
@@ -238,23 +236,24 @@ public class PlannerService {
                 reasons.add("Заявка " + requestId + " не ожидает планирования (статус " + status + ")");
                 continue;
             }
-            for (Map<String, Object> row : requestLines.findForPlanning(requestId)) {
-                double done = number(row.get("done_or_planned"));
-                double min = Math.max(number(row.get("min_volume")) - done, 0);
-                double max = number(row.get("max_volume")) - done;
+            for (RequestLine row : requestLines.findByRequestIdOrderById(requestId)) {
+                double done = deliveries.sumDoneOrPlanned(row.getId()).doubleValue();
+                double min = Math.max(row.getMinVolume().doubleValue() - done, 0);
+                double max = row.getMaxVolume().doubleValue() - done;
                 if (min <= 0) {
                     continue; // минимальная потребность по строке уже обеспечена
                 }
-                double tankAvailable = number(row.get("tank_available"));
+                Tank tank = tanks.findById(row.getTankId()).orElseThrow();
+                double tankAvailable = tank.getAvailableVolume().doubleValue();
                 Line l = new Line();
-                l.id = (Integer) row.get("id");
-                l.stationId = (Integer) row.get("station_id");
-                l.productId = (Integer) row.get("product_id");
-                l.productName = (String) row.get("product_name");
-                l.tankNumber = ((Number) row.get("tank_number")).intValue();
-                l.needsPump = Boolean.TRUE.equals(row.get("needs_pump"));
-                l.windowStart = dateTime(row.get("window_start"));
-                l.windowEnd = dateTime(row.get("window_end"));
+                l.id = row.getId();
+                l.stationId = tank.getStationId();
+                l.productId = tank.getProductId();
+                l.productName = products.findById(tank.getProductId()).map(Product::getName).orElse("");
+                l.tankNumber = tank.getNumber();
+                l.needsPump = Boolean.TRUE.equals(row.getNeedsPump());
+                l.windowStart = row.getWindowStart();
+                l.windowEnd = row.getWindowEnd();
                 l.min = min;
                 l.max = Math.min(max, tankAvailable);
                 if (l.max < l.min) {
@@ -263,8 +262,8 @@ public class PlannerService {
                             + " л меньше требуемого минимума " + l.min + " л (BR-12)");
                     continue;
                 }
-                Object preferred = row.get("preferred_volume");
-                double pref = preferred == null ? l.max : number(preferred) - done;
+                BigDecimal preferred = row.getPreferredVolume();
+                double pref = preferred == null ? l.max : preferred.doubleValue() - done;
                 l.target = Math.max(l.min, Math.min(pref, l.max));
                 result.add(l);
             }
@@ -273,6 +272,7 @@ public class PlannerService {
     }
 
     private void checkDepotStock(int depotId, List<Line> lines, List<String> reasons) {
+        Depot depot = depots.findById(depotId).orElseThrow(() -> BusinessException.notFound("Нефтебаза"));
         Map<Integer, Double> need = new HashMap<>();
         Map<Integer, String> names = new HashMap<>();
         for (Line l : lines) {
@@ -280,8 +280,8 @@ public class PlannerService {
             names.put(l.productId, l.productName);
         }
         need.forEach((productId, volume) -> {
-            double available = depotProducts.findByDepotIdAndProductId(depotId, productId)
-                    .map(dp -> dp.getAvailableVolume().doubleValue()).orElse(0.0);
+            BigDecimal stock = depot.getStock().get(productId);
+            double available = stock == null ? 0 : stock.doubleValue();
             if (available < volume) {
                 reasons.add("На нефтебазе недостаточно продукта " + names.get(productId) + ": есть "
                         + available + " л, нужно не менее " + volume + " л");
@@ -316,22 +316,8 @@ public class PlannerService {
         return p;
     }
 
-    private static double number(Object value) {
-        return ((Number) value).doubleValue();
-    }
-
-    private static OffsetDateTime dateTime(Object value) {
-        if (value instanceof OffsetDateTime odt) {
-            return odt;
-        }
-        if (value instanceof java.time.Instant instant) {
-            return instant.atZone(java.time.ZoneId.systemDefault()).toOffsetDateTime();
-        }
-        return ((java.sql.Timestamp) value).toInstant().atZone(java.time.ZoneId.systemDefault()).toOffsetDateTime();
-    }
-
     /** Кандидаты — бензовозы, которые функция available_trucks считает свободными на время рейса. */
-    private List<Truck> loadTrucks(PlanDto dto, OffsetDateTime end, List<String> reasons) {
+    private List<Truck> loadTrucks(PlanInput dto, OffsetDateTime end, List<String> reasons) {
         List<Integer> ids = trucks.findAvailableIds(dto.start(), end);
         if (dto.truckId() != null) {
             if (!ids.contains(dto.truckId())) {
@@ -353,9 +339,7 @@ public class PlannerService {
                 c.id = compartment.getId();
                 c.number = compartment.getNumber();
                 c.capacity = compartment.getCapacity().doubleValue();
-                for (CompartmentProduct cp : compartmentProducts.findByCompartmentId(c.id)) {
-                    c.products.add(cp.getProductId());
-                }
+                c.products.addAll(compartment.getProductIds());
                 for (CompartmentFillRule r : fillRules.findByCompartmentIdAndPurpose(c.id, "loading")) {
                     c.loadRules.add(new double[]{r.getMinVolume().doubleValue(), r.getMaxVolume().doubleValue()});
                 }
@@ -591,7 +575,7 @@ public class PlannerService {
      * Записывает кандидата черновиком рейса и проверяет функцией check_trip_plan.
      * Если план допустим, транзакция фиксируется и возвращается id рейса, иначе — откат и текст нарушений.
      */
-    private Attempt tryCandidate(CurrentUser user, PlanDto dto, Truck truck, int driverId, Route route,
+    private Attempt tryCandidate(CurrentUser user, PlanInput dto, Truck truck, int driverId, Route route,
                                 List<Line> lines) {
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -638,7 +622,7 @@ public class PlannerService {
                 }
                 // итоговая проверка кандидата — функцией check_trip_plan этапа 2
                 List<String> violations = trips.checkTripPlan(tripId).stream()
-                        .map(v -> v.get("rule_code") + ": " + v.get("details")).toList();
+                        .map(v -> v.ruleCode() + ": " + v.details()).toList();
                 if (!violations.isEmpty()) {
                     status.setRollbackOnly();
                     return new Attempt(null, String.join("; ", violations));

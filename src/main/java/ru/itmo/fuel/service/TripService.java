@@ -4,8 +4,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import ru.itmo.fuel.entity.Trip;
-import ru.itmo.fuel.entity.TripStop;
+import ru.itmo.fuel.dto.*;
+import ru.itmo.fuel.entity.*;
 import ru.itmo.fuel.repository.*;
 import ru.itmo.fuel.security.CurrentUser;
 
@@ -28,33 +28,43 @@ public class TripService {
     private final DeviationRepository deviations;
     private final FuelRequestRepository requests;
     private final TankRepository tanks;
-    private final DepotProductRepository depotProducts;
+    private final RequestLineRepository requestLines;
+    private final DepotRepository depots;
+    private final TruckRepository trucks;
+    private final TruckParametersRepository truckParameters;
+    private final AppUserRepository users;
     private final AuditService audit;
+
+    /** Поставка вместе с рейсом, АЗС и резервуаром — для проверки прав и состояния. */
+    private record DeliveryContext(Delivery delivery, int tripId, int stationId, Tank tank) {
+    }
 
     // ---------- просмотр ----------
 
     /** Рейсы, доступные пользователю: диспетчер — все, остальные — только связанные с ними. */
-    public List<Map<String, Object>> list(CurrentUser user) {
+    public List<TripSummaryDto> list(CurrentUser user) {
         boolean all = user.is(CurrentUser.DISPATCHER) || user.is(CurrentUser.ADMIN);
-        return trips.findTrips(all, user.depotId(), user.id(), user.stationId());
+        return trips.findSummaries(all, user.depotId(), user.id(), user.stationId());
     }
 
     /** Карточка рейса: план загрузки, остановки и поставки, отклонения, проверка плана, история (FR-32). */
-    public Map<String, Object> get(CurrentUser user, int id) {
-        checkAccess(user, trip(id));
-        Map<String, Object> result = new LinkedHashMap<>(trips.findDetails(id));
-        result.put("loads", loads.findByTrip(id));
-        List<Map<String, Object>> stopList = new ArrayList<>();
-        for (Map<String, Object> row : stops.findByTrip(id)) {
-            Map<String, Object> stop = new LinkedHashMap<>(row);
-            stop.put("deliveries", deliveries.findByStop((Integer) row.get("id")));
-            stopList.add(stop);
-        }
-        result.put("stops", stopList);
-        result.put("deviations", deviations.findByTrip(id));
-        result.put("violations", trips.checkTripPlan(id));
-        result.put("history", audit.history("trip", id));
-        return result;
+    public TripDetailsDto get(CurrentUser user, int id) {
+        Trip trip = trip(id);
+        checkAccess(user, trip);
+        Truck truck = trucks.findById(trip.getTruckId()).orElseThrow();
+        TruckParameters params = truckParameters.findById(trip.getTruckId()).orElseThrow();
+        AppUser driver = users.findById(trip.getDriverId()).orElseThrow();
+        Depot depot = depots.findById(trip.getDepotId()).orElseThrow();
+        List<TripStopDto> stopList = stops.findDtosByTrip(id).stream()
+                .map(stop -> stop.withDeliveries(deliveries.findDtosByStop(stop.id())))
+                .toList();
+        return new TripDetailsDto(trip.getId(), trip.getStatus(), trip.getPlannedStart(), trip.getPlannedEnd(),
+                trip.getActualStart(), trip.getActualEnd(), trip.getResidualAction(),
+                truck.getId(), truck.getRegNumber(), params.getHasPump(), params.getHasMeter(),
+                params.getCurbMass(), params.getMaxGrossMass(),
+                driver.getId(), driver.getFullName(), depot.getId(), depot.getName(),
+                loads.findDtosByTrip(id), stopList, deviations.findDtosByTrip(id), trips.checkTripPlan(id),
+                audit.history("trip", id));
     }
 
     // ---------- UC-01: утверждение и отмена ----------
@@ -145,12 +155,15 @@ public class TripService {
                     violations);
         }
         // списание загруженного топлива с запаса нефтебазы
-        for (Map<String, Object> row : loads.sumActualByProduct(id)) {
-            int productId = (Integer) row.get("product_id");
-            if (depotProducts.take(trip.getDepotId(), productId, (BigDecimal) row.get("volume")) == 0) {
+        Map<Integer, BigDecimal> loaded = new HashMap<>();
+        for (CompartmentLoad load : loads.findByTripId(id)) {
+            loaded.merge(load.getProductId(), load.getActualVolume(), BigDecimal::add);
+        }
+        loaded.forEach((productId, volume) -> {
+            if (depots.takeStock(trip.getDepotId(), productId, volume) == 0) {
                 throw new BusinessException("На нефтебазе недостаточно продукта для такой загрузки");
             }
-        }
+        });
         trips.setStatus(id, "ready");
     }
 
@@ -188,11 +201,11 @@ public class TripService {
     @Transactional
     public void admit(CurrentUser user, int deliveryId) {
         audit.setUser(user.id());
-        Map<String, Object> d = delivery(deliveryId);
-        if (!d.get("station_id").equals(user.stationId())) {
+        DeliveryContext d = delivery(deliveryId);
+        if (!Objects.equals(d.stationId(), user.stationId())) {
             throw BusinessException.forbidden();
         }
-        requireRunning(trip((Integer) d.get("trip_id")));
+        requireRunning(trip(d.tripId()));
         deliveries.admitDischarge(deliveryId);
     }
 
@@ -200,9 +213,9 @@ public class TripService {
     @Transactional
     public void startDischarge(CurrentUser user, int deliveryId) {
         audit.setUser(user.id());
-        Map<String, Object> d = delivery(deliveryId);
-        requireRunning(ownDriverTrip(user, (Integer) d.get("trip_id")));
-        if (!"admitted".equals(d.get("status"))) {
+        DeliveryContext d = delivery(deliveryId);
+        requireRunning(ownDriverTrip(user, d.tripId()));
+        if (!"admitted".equals(d.delivery().getStatus())) {
             throw new BusinessException("Слив можно начать только после допуска");
         }
         deliveries.startDischarge(deliveryId);
@@ -214,24 +227,24 @@ public class TripService {
      * возвращается водителю.
      */
     @Transactional
-    public Map<String, Object> finishDischarge(CurrentUser user, int deliveryId, BigDecimal volume) {
+    public DischargeResultDto finishDischarge(CurrentUser user, int deliveryId, BigDecimal volume) {
         audit.setUser(user.id());
-        Map<String, Object> d = delivery(deliveryId);
-        int tripId = (Integer) d.get("trip_id");
+        DeliveryContext d = delivery(deliveryId);
+        int tripId = d.tripId();
         requireRunning(ownDriverTrip(user, tripId));
-        if (!"discharging".equals(d.get("status"))) {
+        if (!"discharging".equals(d.delivery().getStatus())) {
             throw new BusinessException("Слив по этой поставке не начат");
         }
         if (volume == null || volume.signum() <= 0) {
             throw new BusinessException("Укажите отпущенный объём больше 0");
         }
-        if (volume.compareTo((BigDecimal) d.get("tank_available")) > 0) {
+        if (volume.compareTo(d.tank().getAvailableVolume()) > 0) {
             throw new BusinessException("Отпущенный объём больше доступного объёма резервуара (BR-12)");
         }
         deliveries.finishDischarge(deliveryId, volume);
         // остатки в отсеках, масса и нагрузки на оси после слива
         List<String> warnings = violations(tripId, code -> Set.of("BR-06", "BR-09", "BR-10").contains(code));
-        return Map.of("movement_allowed", warnings.isEmpty(), "warnings", warnings);
+        return new DischargeResultDto(warnings.isEmpty(), warnings);
     }
 
     /**
@@ -242,8 +255,8 @@ public class TripService {
     @Transactional
     public void accept(CurrentUser user, int deliveryId, BigDecimal volume) {
         audit.setUser(user.id());
-        Map<String, Object> d = delivery(deliveryId);
-        if (!d.get("station_id").equals(user.stationId())) {
+        DeliveryContext d = delivery(deliveryId);
+        if (!Objects.equals(d.stationId(), user.stationId())) {
             throw BusinessException.forbidden();
         }
         if (volume == null) {
@@ -251,7 +264,7 @@ public class TripService {
         }
         deliveries.acceptDelivery(deliveryId, volume);
         if (volume.signum() > 0) {
-            tanks.addAcceptedVolume((Integer) d.get("tank_id"), volume);
+            tanks.addAcceptedVolume(d.tank().getId(), volume);
         }
     }
 
@@ -273,8 +286,21 @@ public class TripService {
     }
 
     /** Поставка вместе с рейсом, АЗС и резервуаром. */
-    public Map<String, Object> delivery(int id) {
-        return deliveries.findWithTrip(id).orElseThrow(() -> BusinessException.notFound("Поставка"));
+    private DeliveryContext delivery(int id) {
+        Delivery delivery = deliveries.findById(id).orElseThrow(() -> BusinessException.notFound("Поставка"));
+        TripStop stop = stops.findById(delivery.getStopId()).orElseThrow();
+        RequestLine line = requestLines.findById(delivery.getRequestLineId()).orElseThrow();
+        Tank tank = tanks.findById(line.getTankId()).orElseThrow();
+        return new DeliveryContext(delivery, stop.getTripId(), stop.getStationId(), tank);
+    }
+
+    /** Рейс и АЗС поставки — для регистрации отклонения по поставке. */
+    public int deliveryTripId(int deliveryId) {
+        return delivery(deliveryId).tripId();
+    }
+
+    public int deliveryStationId(int deliveryId) {
+        return delivery(deliveryId).stationId();
     }
 
     public long openDeviations(int tripId) {
@@ -318,8 +344,8 @@ public class TripService {
     /** Нарушения из check_trip_plan в виде «код: описание», отобранные по коду правила. */
     private List<String> violations(int tripId, Predicate<String> codeFilter) {
         return trips.checkTripPlan(tripId).stream()
-                .filter(v -> codeFilter.test((String) v.get("rule_code")))
-                .map(v -> v.get("rule_code") + ": " + v.get("details"))
+                .filter(v -> codeFilter.test(v.ruleCode()))
+                .map(v -> v.ruleCode() + ": " + v.details())
                 .toList();
     }
 

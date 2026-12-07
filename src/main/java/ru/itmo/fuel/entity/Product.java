@@ -5,14 +5,13 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.math.BigDecimal;
-import java.time.OffsetDateTime;
 
 /** Вид нефтепродукта. */
 @Getter
 @Setter
 @Entity
 @Table(name = "product")
-public class Product implements Identified {
+public class Product {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;

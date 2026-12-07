@@ -5,14 +5,15 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.math.BigDecimal;
-import java.time.OffsetDateTime;
+import java.util.HashMap;
+import java.util.Map;
 
 /** Нефтебаза. */
 @Getter
 @Setter
 @Entity
 @Table(name = "depot")
-public class Depot implements Identified {
+public class Depot {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;
@@ -21,4 +22,11 @@ public class Depot implements Identified {
     private String address;
     private BigDecimal latitude;
     private BigDecimal longitude;
+
+    /** Запас продуктов на нефтебазе (таблица depot_product): код продукта → доступный объём, л. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "depot_product", joinColumns = @JoinColumn(name = "depot_id"))
+    @MapKeyColumn(name = "product_id")
+    @Column(name = "available_volume")
+    private Map<Integer, BigDecimal> stock = new HashMap<>();
 }

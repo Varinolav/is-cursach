@@ -2,10 +2,10 @@ package ru.itmo.fuel.repository;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import ru.itmo.fuel.dto.RequestLineDto;
 import ru.itmo.fuel.entity.RequestLine;
 
 import java.util.List;
-import java.util.Map;
 
 /** Строки заявок. */
 public interface RequestLineRepository extends JpaRepository<RequestLine, Integer> {
@@ -14,30 +14,15 @@ public interface RequestLineRepository extends JpaRepository<RequestLine, Intege
     void deleteByRequestId(Integer requestId);
 
     /** Строки заявки: принятый объём и объём в работе по каждой строке (FR-30). */
-    @Query(value = """
-            SELECT l.id, l.request_id, l.tank_id, l.min_volume, l.max_volume, l.preferred_volume,
-                   l.window_start, l.window_end, l.needs_pump,
-                   t.number AS tank_number, p.name AS product_name, t.available_volume AS tank_available,
-                   (SELECT coalesce(sum(d.accepted_volume), 0) FROM delivery d
-                    WHERE d.request_line_id = l.id AND d.posted_at IS NOT NULL) AS accepted_total,
-                   (SELECT coalesce(sum(d.planned_volume), 0) FROM delivery d
-                    WHERE d.request_line_id = l.id
-                      AND d.status IN ('planned', 'arrived', 'admitted', 'discharging', 'measured'))
-                       AS in_work_total
-            FROM request_line l JOIN tank t ON t.id = l.tank_id JOIN product p ON p.id = t.product_id
-            WHERE l.request_id = :requestId ORDER BY l.id""", nativeQuery = true)
-    List<Map<String, Object>> findWithProgress(int requestId);
-
-    /** Строки заявки для планирования: резервуар, АЗС и объём, уже принятый или запланированный в рейсах. */
-    @Query(value = """
-            SELECT l.id, t.station_id, t.product_id, p.name AS product_name, t.number AS tank_number,
-                   l.min_volume, l.max_volume, l.preferred_volume, l.needs_pump,
-                   l.window_start, l.window_end, t.available_volume AS tank_available,
-                   (SELECT coalesce(sum(coalesce(d.accepted_volume, d.planned_volume)), 0)
-                    FROM delivery d
-                    WHERE d.request_line_id = l.id AND d.status NOT IN ('cancelled', 'rejected'))
-                       AS done_or_planned
-            FROM request_line l JOIN tank t ON t.id = l.tank_id JOIN product p ON p.id = t.product_id
-            WHERE l.request_id = :requestId ORDER BY l.id""", nativeQuery = true)
-    List<Map<String, Object>> findForPlanning(int requestId);
+    @Query("""
+            SELECT new ru.itmo.fuel.dto.RequestLineDto(l.id, l.tankId, t.number, p.name, t.availableVolume,
+                   l.minVolume, l.maxVolume, l.preferredVolume, l.windowStart, l.windowEnd, l.needsPump,
+                   (SELECT coalesce(sum(d.acceptedVolume), 0) FROM Delivery d
+                    WHERE d.requestLineId = l.id AND d.postedAt IS NOT NULL),
+                   (SELECT coalesce(sum(d.plannedVolume), 0) FROM Delivery d
+                    WHERE d.requestLineId = l.id
+                      AND d.status IN ('planned', 'arrived', 'admitted', 'discharging', 'measured')))
+            FROM RequestLine l JOIN Tank t ON t.id = l.tankId JOIN Product p ON p.id = t.productId
+            WHERE l.requestId = :requestId ORDER BY l.id""")
+    List<RequestLineDto> findDtosByRequest(int requestId);
 }

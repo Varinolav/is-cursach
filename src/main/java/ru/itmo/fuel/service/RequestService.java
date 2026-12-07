@@ -3,20 +3,19 @@ package ru.itmo.fuel.service;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ru.itmo.fuel.dto.*;
 import ru.itmo.fuel.entity.FuelRequest;
 import ru.itmo.fuel.entity.RequestLine;
 import ru.itmo.fuel.entity.Tank;
 import ru.itmo.fuel.repository.DeliveryRepository;
 import ru.itmo.fuel.repository.FuelRequestRepository;
 import ru.itmo.fuel.repository.RequestLineRepository;
+import ru.itmo.fuel.repository.StationRepository;
 import ru.itmo.fuel.repository.TankRepository;
 import ru.itmo.fuel.security.CurrentUser;
 
-import java.math.BigDecimal;
 import java.time.OffsetDateTime;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /** Заявки АЗС: создание, редактирование черновика, подача, отмена, просмотр и степень исполнения. */
 @Service
@@ -26,51 +25,44 @@ public class RequestService {
     private final RequestLineRepository lines;
     private final TankRepository tanks;
     private final DeliveryRepository deliveries;
+    private final StationRepository stations;
     private final AuditService audit;
 
-    public record LineDto(Integer tankId, BigDecimal minVolume, BigDecimal maxVolume, BigDecimal preferredVolume,
-                          OffsetDateTime windowStart, OffsetDateTime windowEnd, Boolean needsPump) {
-    }
-
-    public record RequestDto(String comment, List<LineDto> lines) {
-    }
-
     /** Список заявок: оператор АЗС видит заявки своей станции, диспетчер и администратор — все. */
-    public List<Map<String, Object>> list(CurrentUser user, String status) {
+    public List<RequestSummaryDto> list(CurrentUser user, String status) {
         Integer stationId = user.is(CurrentUser.STATION_OPERATOR) ? user.stationId() : null;
         if (user.is(CurrentUser.DEPOT_OPERATOR) || user.is(CurrentUser.DRIVER)) {
             throw BusinessException.forbidden();
         }
-        return requests.findWithTotals(stationId, status);
+        return requests.findSummaries(stationId, status);
     }
 
     /** Карточка заявки: состояние, строки со степенью исполнения (FR-30), история (FR-32). */
-    public Map<String, Object> get(CurrentUser user, int id) {
+    public RequestDetailsDto get(CurrentUser user, int id) {
         FuelRequest r = load(id);
         if (user.is(CurrentUser.STATION_OPERATOR) && !r.getStationId().equals(user.stationId())) {
             throw BusinessException.forbidden();
         }
-        Map<String, Object> result = new LinkedHashMap<>(requests.findDetails(id));
-        result.put("lines", lines.findWithProgress(id));
-        result.put("deliveries", deliveries.findByRequest(id));
-        result.put("history", audit.history("fuel_request", id));
-        return result;
+        String stationName = stations.findById(r.getStationId()).map(s -> s.getName()).orElse(null);
+        return new RequestDetailsDto(r.getId(), r.getStationId(), stationName, r.getStatus(), r.getCreatedAt(),
+                r.getSubmittedAt(), r.getComment(), lines.findDtosByRequest(id), deliveries.findDtosByRequest(id),
+                audit.history("fuel_request", id));
     }
 
     @Transactional
-    public Map<String, Object> create(CurrentUser user, RequestDto dto) {
+    public IdDto create(CurrentUser user, RequestInput dto) {
         audit.setUser(user.id());
         FuelRequest r = new FuelRequest();
         r.setStationId(user.stationId());
         r.setComment(dto.comment());
         r = requests.saveAndFlush(r);
         saveLines(r, dto.lines());
-        return Map.of("id", r.getId());
+        return new IdDto(r.getId());
     }
 
     /** Редактировать можно только черновик (FR-06). */
     @Transactional
-    public void update(CurrentUser user, int id, RequestDto dto) {
+    public void update(CurrentUser user, int id, RequestInput dto) {
         audit.setUser(user.id());
         FuelRequest r = ownDraft(user, id);
         r.setComment(dto.comment());
@@ -108,11 +100,11 @@ public class RequestService {
         requests.saveAndFlush(r);
     }
 
-    private void saveLines(FuelRequest r, List<LineDto> dtos) {
+    private void saveLines(FuelRequest r, List<RequestLineInput> dtos) {
         if (dtos == null) {
             return;
         }
-        for (LineDto d : dtos) {
+        for (RequestLineInput d : dtos) {
             Tank tank = tanks.findById(d.tankId()).orElseThrow(() -> BusinessException.notFound("Резервуар"));
             if (!tank.getStationId().equals(r.getStationId())) {
                 throw new BusinessException("Резервуар " + tank.getNumber() + " не относится к АЗС заявки");

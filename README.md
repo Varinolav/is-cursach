@@ -202,13 +202,13 @@ node scripts\check-scenarios.mjs
 |---|---|
 | FR-01 вход | `SecurityConfig` (HTTP Basic), `AppUserRepository.findAccount`, `GET /api/auth/me` |
 | FR-02 права на каждой операции | `@PreAuthorize` в контроллерах + проверки принадлежности АЗС/нефтебазы/рейса в сервисах |
-| FR-03, FR-04 справочники, роли | `CrudController` и наследники, `UserController` (`admin`); триггер `check_user_role` |
+| FR-03, FR-04 справочники, роли | контроллеры справочников + `CatalogService`, `TruckService`, `TankService`, `UserController` (`admin`); триггер `check_user_role` |
 | FR-05 – FR-07 заявки, замер резервуара | `RequestService`, `TankController.measure` |
 | FR-08 – FR-14 планирование | `PlannerService`: функции `available_trucks`, `check_trip_plan` (внутри — `fill_allowed`) |
 | FR-15, FR-16 утверждение, занятость машины | процедура `approve_trip`, триггер `check_trip` |
 | FR-17 – FR-25 загрузка, слив | `TripService`: триггеры `check_compartment_load`, `check_delivery`, `update_load_rest`, процедура `admit_discharge` |
 | FR-26 – FR-28 отклонения | `DeviationService`: процедура `resolve_deviation` |
-| FR-29, FR-30 приёмка, исполнение заявки | процедура `accept_delivery`, `RequestLineRepository.findWithProgress` |
+| FR-29, FR-30 приёмка, исполнение заявки | процедура `accept_delivery`, `RequestLineRepository.findDtosByRequest` |
 | FR-31 завершение рейса | процедура `complete_trip` |
 | FR-32 состояние и история | журнал `operation_log` (триггер `log_change`), поле `history` в карточках заявки и рейса |
 | NFR-03 время планирования | перебор ограничен (≤ 5 порядков АЗС на машину, ≤ 20 000 узлов распределения) |
@@ -220,11 +220,13 @@ node scripts\check-scenarios.mjs
 
 ```
 src/main/java/ru/itmo/fuel/
-  controller/   REST API (уровень представления)
+  controller/   REST API (уровень представления); принимает и возвращает только DTO
+  dto/          DTO запросов и ответов API (record)
   security/     вход (HTTP Basic) и роли
   service/      бизнес-логика: заявки, планирование, рейсы, отклонения, журнал
   repository/   уровень хранения: репозитории Spring Data JPA; нативные @Query — сложные выборки и вызовы функций/процедур PL/pgSQL
-  entity/       JPA-сущности таблиц БД
+  entity/       JPA-сущности таблиц БД; таблицы связей (depot_product, compartment_product,
+                compartment_axle_load) — коллекции @ElementCollection внутри Depot и Compartment
   config/       обработка ошибок, сериализация JSON
 src/main/resources/db/migration/   скрипты БД этапа 2 (Flyway)
 src/test/java/  JUnit-тесты распределения по отсекам

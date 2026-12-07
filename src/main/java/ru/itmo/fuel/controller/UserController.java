@@ -3,94 +3,53 @@ package ru.itmo.fuel.controller;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
-import ru.itmo.fuel.entity.AppRole;
-import ru.itmo.fuel.entity.AppUser;
-import ru.itmo.fuel.repository.AppRoleRepository;
-import ru.itmo.fuel.repository.AppUserRepository;
+import ru.itmo.fuel.dto.*;
 import ru.itmo.fuel.security.CurrentUser;
-import ru.itmo.fuel.service.BusinessException;
+import ru.itmo.fuel.service.UserService;
 
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /** Вход и учётные записи: текущий пользователь (FR-01), управление пользователями и ролями (FR-04). */
 @RestController
 @RequestMapping("/api")
 @RequiredArgsConstructor
 public class UserController {
-    private final AppUserRepository users;
-    private final AppRoleRepository roles;
-    private final PasswordEncoder passwordEncoder;
+    private final UserService users;
 
-    /** Данные вошедшего пользователя; используется клиентом для проверки логина и пароля. */
+    /** Данные вошедшего пользователя; позволяет проверить логин и пароль. */
     @GetMapping("/auth/me")
-    public Map<String, Object> me(@AuthenticationPrincipal CurrentUser user) {
-        Map<String, Object> me = new LinkedHashMap<>();
-        me.put("id", user.id());
-        me.put("login", user.login());
-        me.put("full_name", user.fullName());
-        me.put("role", user.role());
-        me.put("station_id", user.stationId());
-        me.put("depot_id", user.depotId());
-        return me;
+    public CurrentUserDto me(@AuthenticationPrincipal CurrentUser user) {
+        return users.me(user);
     }
 
     @GetMapping("/roles")
-    public List<AppRole> roles() {
-        return roles.findAll();
+    public List<RoleDto> roles() {
+        return users.roles();
     }
 
     /** Список водителей — нужен диспетчеру при назначении рейса. */
     @GetMapping("/drivers")
     @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
-    public List<Map<String, Object>> drivers() {
-        return users.findActiveDrivers();
+    public List<DriverDto> drivers() {
+        return users.drivers();
     }
 
     @GetMapping("/users")
     @PreAuthorize("hasRole('ADMIN')")
-    public List<Map<String, Object>> list() {
-        return users.findAllWithRoles();
-    }
-
-    public record UserDto(String login, String password, String fullName, Integer roleId,
-                          Integer stationId, Integer depotId, Boolean active) {
+    public List<UserDto> list() {
+        return users.list();
     }
 
     @PostMapping("/users")
     @PreAuthorize("hasRole('ADMIN')")
-    @Transactional
-    public Map<String, Object> create(@RequestBody UserDto dto) {
-        if (dto.password() == null || dto.password().length() < 6) {
-            throw new BusinessException("Пароль должен содержать не менее 6 символов");
-        }
-        return save(new AppUser(), dto);
+    public IdDto create(@RequestBody UserInput dto) {
+        return users.create(dto);
     }
 
     @PutMapping("/users/{id}")
     @PreAuthorize("hasRole('ADMIN')")
-    @Transactional
-    public Map<String, Object> update(@PathVariable Integer id, @RequestBody UserDto dto) {
-        AppUser user = users.findById(id).orElseThrow(() -> BusinessException.notFound("Пользователь"));
-        return save(user, dto);
-    }
-
-    private Map<String, Object> save(AppUser user, UserDto dto) {
-        user.setLogin(dto.login());
-        user.setFullName(dto.fullName());
-        user.setRoleId(dto.roleId());
-        // привязка к АЗС / нефтебазе проверяется триггером trg_app_user_role_check
-        user.setStationId(dto.stationId());
-        user.setDepotId(dto.depotId());
-        user.setActive(dto.active() == null || dto.active());
-        if (dto.password() != null && !dto.password().isBlank()) {
-            user.setPasswordHash(passwordEncoder.encode(dto.password()));
-        }
-        user = users.saveAndFlush(user);
-        return Map.of("id", user.getId());
+    public IdDto update(@PathVariable int id, @RequestBody UserInput dto) {
+        return users.update(id, dto);
     }
 }

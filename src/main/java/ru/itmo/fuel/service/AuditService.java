@@ -1,11 +1,14 @@
 package ru.itmo.fuel.service;
 
 import lombok.RequiredArgsConstructor;
-import ru.itmo.fuel.repository.OperationLogRepository;
 import org.springframework.stereotype.Service;
+import ru.itmo.fuel.dto.HistoryDto;
+import ru.itmo.fuel.entity.AppUser;
+import ru.itmo.fuel.entity.OperationLog;
+import ru.itmo.fuel.repository.AppUserRepository;
+import ru.itmo.fuel.repository.OperationLogRepository;
 
 import java.util.List;
-import java.util.Map;
 
 /**
  * Журнал операций. Триггер log_change записывает изменения заявок, рейсов, поставок и отклонений;
@@ -16,13 +19,25 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class AuditService {
     private final OperationLogRepository log;
+    private final AppUserRepository users;
 
     /** Вызывается внутри транзакции: параметр действует до её конца. */
     public void setUser(Integer userId) {
         log.setSessionUser(String.valueOf(userId));
     }
 
-    public List<Map<String, Object>> history(String entityType, int entityId) {
-        return log.findHistory(entityType, entityId);
+    /** История изменений объекта: когда, какое действие, кто, состояние после изменения (FR-32). */
+    public List<HistoryDto> history(String entityType, int entityId) {
+        return log.findByEntityTypeAndEntityIdOrderById(entityType, (long) entityId).stream()
+                .map(this::toDto)
+                .toList();
+    }
+
+    private HistoryDto toDto(OperationLog entry) {
+        String userName = entry.getUserId() == null ? null
+                : users.findById(entry.getUserId()).map(AppUser::getFullName).orElse(null);
+        Object status = entry.getDetails() == null ? null : entry.getDetails().get("status");
+        return new HistoryDto(entry.getPerformedAt(), entry.getAction(), userName,
+                status == null ? null : status.toString());
     }
 }
