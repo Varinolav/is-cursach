@@ -1,39 +1,22 @@
-# Сквозной прогон прецедентов UC-01 – UC-03 (описания и диаграммы — usecases-high-level.typ).
+# Прецеденты UC-01 – UC-03 по диаграммам прецедентов: один блок — один прецедент актёра.
+# Прецеденты «Проверить …», «Пересчитать …», «Приостановить …» подключены через «include» и выполняются
+# системой внутри вызова (триггеры и функции/процедуры БД этапа 2).
 #
-# Одна история на собственных данных: АЗС № 1 подаёт заявку (UC-01), диспетчер планирует и утверждает рейс,
-# этот рейс загружается, выезжает и сливает топливо на АЗС (UC-02), а отклонения, возникшие по ходу,
-# урегулируются (UC-03). Альтернативные потоки стоят в тех местах, где они возникают по описанию.
-#
-# Запуск: IntelliJ IDEA → «Run All Requests in File» (запросы идут сверху вниз; номера заявки, рейса,
-# поставок и отклонений подставляются из ответов) или CLI: ijhttp api/scenarios.http.
-# Перед прогоном — чистая база: docker compose down -v; docker compose up -d.
-# Пароль всех тестовых пользователей — password.
+# Запуск: чистая база (docker compose down -v; docker compose up -d), затем в IntelliJ IDEA —
+# «Run All Requests in File». Номера заявки, рейса, загрузок и поставок подставляются из ответов.
+# Пароль всех пользователей — password.
 
 @api = http://localhost:8080/api
 
-### Подготовка: даты (рейс — послезавтра с 06:00, окно приёма 08:00–18:00), вход (FR-01)
+# ======================== UC-01. Планирование поставки ========================
+
+### Оператор АЗС: создать и подать заявку
 < {%
     const at = (h) => { const d = new Date(); d.setDate(d.getDate() + 2); d.setHours(h, 0, 0, 0); return d.toISOString(); };
     client.global.set("start", at(6));
     client.global.set("windowStart", at(8));
     client.global.set("windowEnd", at(18));
 %}
-GET {{api}}/auth/me
-Authorization: Basic dispatch1 password
-
-# =====================================================================================================
-# UC-01. Планирование поставки. Участники: оператор АЗС (station1), диспетчер (dispatch1)
-# =====================================================================================================
-
-### UC-01 шаг 1 → А1. Оператор АЗС создаёт заявку с ошибкой: минимальный объём больше максимального
-POST {{api}}/requests
-Authorization: Basic station1 password
-Content-Type: application/json
-
-{"comment": "Пополнение АИ-92 и ДТ",
- "lines": [{"tank_id": 1, "min_volume": 7000, "max_volume": 6000, "window_start": "{{windowStart}}", "window_end": "{{windowEnd}}"}]}
-
-### UC-01 шаг 1. Оператор АЗС исправляет данные и создаёт заявку: АИ-92 в резервуар 1, ДТ в резервуар 3 (FR-05)
 POST {{api}}/requests
 Authorization: Basic station1 password
 Content-Type: application/json
@@ -46,34 +29,22 @@ Content-Type: application/json
 
 > {% client.global.set("requestId", response.body.id); %}
 
-### UC-01 шаг 2. Оператор АЗС актуализирует остаток и свободный объём резервуара 1 (FR-07)
+###
+POST {{api}}/requests/{{requestId}}/submit
+Authorization: Basic station1 password
+
+### Оператор АЗС: актуализировать объём резервуара
 PUT {{api}}/tanks/1/measurement
 Authorization: Basic station1 password
 Content-Type: application/json
 
 {"current_volume": 11000, "available_volume": 12750}
 
-### UC-01 шаг 2. Оператор АЗС передаёт заявку диспетчеру (FR-06)
-POST {{api}}/requests/{{requestId}}/submit
-Authorization: Basic station1 password
-
-### UC-01 шаг 3. Диспетчер видит поданные заявки (FR-08)
+### Диспетчер: выбрать заявки для планирования
 GET {{api}}/requests?status=submitted
 Authorization: Basic dispatch1 password
 
-### UC-01 шаг 3. Диспетчер смотрит свободные бензовозы на период планирования (available_trucks, FR-16)
-GET {{api}}/trucks/available?from={{start}}&to={{windowEnd}}
-Authorization: Basic dispatch1 password
-
-### UC-01 шаги 4–5 → А2. Бензовоз К404МН178 возит только ДТ — допустимого плана нет (FR-14)
-POST {{api}}/trips/plan
-Authorization: Basic dispatch1 password
-Content-Type: application/json
-
-{"request_ids": [{{requestId}}], "depot_id": 1, "start": "{{start}}", "truck_id": 4, "driver_id": 12}
-
-### UC-01 шаги 4–5. Диспетчер уточняет условия (бензовоз А101ВС178, водитель driver1) и повторяет планирование
-# Система распределяет топливо по отсекам, строит маршрут и проверяет план функцией check_trip_plan (FR-09 – FR-13)
+### Диспетчер: сформировать план рейса
 POST {{api}}/trips/plan
 Authorization: Basic dispatch1 password
 Content-Type: application/json
@@ -82,7 +53,7 @@ Content-Type: application/json
 
 > {% client.global.set("tripId", response.body.trip_id); %}
 
-### UC-01 шаг 6. Диспетчер рассматривает план: загрузка по отсекам, остановки, нарушений нет
+###
 GET {{api}}/trips/{{tripId}}
 Authorization: Basic dispatch1 password
 
@@ -97,229 +68,90 @@ Authorization: Basic dispatch1 password
     client.global.set("dtDeliveryId", d.find(x => x.product_name === "ДТ").id);
 %}
 
-### UC-01 шаг 7 → А3. Пока план рассматривался, свободный объём резервуара 3 уменьшился до 1000 л
-PUT {{api}}/tanks/3/measurement
-Authorization: Basic station1 password
-Content-Type: application/json
-
-{"current_volume": 9000, "available_volume": 1000}
-
-### UC-01 шаг 7 → А3. Повторная проверка актуальности: утверждение отклонено (BR-12)
+### Диспетчер: утвердить план рейса
 POST {{api}}/trips/{{tripId}}/approve
 Authorization: Basic dispatch1 password
 
-### UC-01 А3. Оператор АЗС уточняет замер (свободно снова 19500 л)
-PUT {{api}}/tanks/3/measurement
-Authorization: Basic station1 password
-Content-Type: application/json
+# ======================== UC-02. Исполнение рейса и приёмка топлива ========================
 
-{"current_volume": 9000, "available_volume": 19500}
-
-### UC-01 шаги 6–7. Диспетчер утверждает план: процедура approve_trip проверяет данные и занятость машины (FR-15, FR-16)
-POST {{api}}/trips/{{tripId}}/approve
-Authorization: Basic dispatch1 password
-
-### UC-01 шаг 8. Оператор АЗС видит состояние заявки — planned
-GET {{api}}/requests/{{requestId}}
-Authorization: Basic station1 password
-
-### UC-01 шаг 8. Оператор нефтебазы получает назначенный рейс
-GET {{api}}/trips/{{tripId}}
-Authorization: Basic depot1 password
-
-### UC-01 шаг 8. Водитель получает назначенный рейс
-GET {{api}}/trips
-Authorization: Basic driver1 password
-
-# =====================================================================================================
-# UC-02. Исполнение рейса и приёмка топлива.
-# Участники: оператор нефтебазы (depot1), водитель (driver1), оператор АЗС (station1), диспетчер (dispatch1)
-# =====================================================================================================
-
-### UC-02 шаг 1. Оператор нефтебазы открывает план загрузки и начинает загрузку (FR-17)
+### Оператор нефтебазы: зарегистрировать загрузку
 POST {{api}}/trips/{{tripId}}/start-loading
 Authorization: Basic depot1 password
 
-### UC-02 шаг 1. Фактический объём АИ-92 — по плану (FR-18)
+###
 PUT {{api}}/trips/{{tripId}}/loads/{{aiLoadId}}
 Authorization: Basic depot1 password
 Content-Type: application/json
 
 {"volume": {{aiVolume}}}
 
-### UC-02 шаг 1 → А1. Фактический объём ДТ на 500 л меньше плана
-PUT {{api}}/trips/{{tripId}}/loads/{{dtLoadId}}
-Authorization: Basic depot1 password
-Content-Type: application/json
-
-{"volume": 6500}
-
-### UC-02 шаг 2 → А1. Система сравнивает загрузку с планом: выезд не допускается (FR-19)
-POST {{api}}/trips/{{tripId}}/confirm-loading
-Authorization: Basic depot1 password
-
-### UC-02 А1 → UC-03 шаг 1. Оператор нефтебазы регистрирует отклонение загрузки (FR-26)
-POST {{api}}/deviations
-Authorization: Basic depot1 password
-Content-Type: application/json
-
-{"trip_id": {{tripId}}, "delivery_id": {{dtDeliveryId}}, "type": "loading_mismatch", "description": "В отсек ДТ загружено 6500 л вместо плановых"}
-
-> {% client.global.set("loadingDevId", response.body.id); %}
-
-### UC-03 шаг 2. Диспетчер видит открытое отклонение
-GET {{api}}/deviations
-Authorization: Basic dispatch1 password
-
-### UC-03 шаги 3–4 → А2. Решение «ожидание»: система пересчитывает план — продолжения нет (BR-06),
-# диспетчер сохраняет приостановку и согласует с нефтебазой долив
-POST {{api}}/deviations/{{loadingDevId}}/preview
-Authorization: Basic dispatch1 password
-Content-Type: application/json
-
-{"decision": "wait"}
-
-### UC-03 А3. Фактические данные изменились до утверждения: нефтебаза долила ДТ до плана
+###
 PUT {{api}}/trips/{{tripId}}/loads/{{dtLoadId}}
 Authorization: Basic depot1 password
 Content-Type: application/json
 
 {"volume": {{dtVolume}}}
 
-### UC-03 А3 → шаг 4. Повторный расчёт оставшегося плана по актуальным данным — решение допустимо
-POST {{api}}/deviations/{{loadingDevId}}/preview
-Authorization: Basic dispatch1 password
-Content-Type: application/json
-
-{"decision": "wait"}
-
-### UC-03 шаг 5. Диспетчер утверждает решение — процедура resolve_deviation (FR-27)
-POST {{api}}/deviations/{{loadingDevId}}/decide
-Authorization: Basic dispatch1 password
-Content-Type: application/json
-
-{"decision": "wait"}
-
-### UC-03 шаги 6–7. Оператор нефтебазы регистрирует результат назначенного действия
-POST {{api}}/deviations/{{loadingDevId}}/result
-Authorization: Basic depot1 password
-Content-Type: application/json
-
-{"result": "ДТ долито до планового объёма"}
-
-### UC-03 шаг 8. Диспетчер проверяет результат и закрывает отклонение
-POST {{api}}/deviations/{{loadingDevId}}/close
-Authorization: Basic dispatch1 password
-
-### UC-02 шаг 2. Загрузка совпадает с планом, check_trip_plan без нарушений — рейс готов к выезду (FR-19)
+###
 POST {{api}}/trips/{{tripId}}/confirm-loading
 Authorization: Basic depot1 password
 
-### UC-02 шаг 3. Водитель открывает рейс и выезжает (FR-20)
+###
 POST {{api}}/trips/{{tripId}}/depart
 Authorization: Basic driver1 password
 
-### UC-02 шаг 3. Водитель отмечает прибытие на АЗС № 1 (FR-21)
+### Водитель: отметить прибытие на АЗС
 POST {{api}}/stops/{{stopId}}/arrive
 Authorization: Basic driver1 password
 
-### UC-02 шаги 4–5. Оператор АЗС подтверждает резервуар и допуск к сливу АИ-92 — процедура admit_discharge (FR-22)
+### Водитель: зарегистрировать слив топлива (АИ-92)
 POST {{api}}/deliveries/{{aiDeliveryId}}/admit
 Authorization: Basic station1 password
 
-### UC-02 шаг 6. Водитель начинает слив (FR-23)
+###
 POST {{api}}/deliveries/{{aiDeliveryId}}/start
 Authorization: Basic driver1 password
 
-### UC-02 шаги 6–7. Водитель регистрирует отпущенный объём; система обновляет остаток отсека
-# и проверяет допустимость дальнейшего движения (FR-24, FR-25)
+###
 POST {{api}}/deliveries/{{aiDeliveryId}}/finish
 Authorization: Basic driver1 password
 Content-Type: application/json
 
 {"volume": {{aiVolume}}}
 
-### UC-02 шаг 8. Оператор АЗС подтверждает принятое количество — процедура accept_delivery (FR-29)
+### Оператор АЗС: подтвердить приёмку топлива (АИ-92)
 POST {{api}}/deliveries/{{aiDeliveryId}}/accept
 Authorization: Basic station1 password
 Content-Type: application/json
 
 {"volume": {{aiVolume}}}
 
-### UC-02 шаг 9 → А3. Завершать рейс рано: по поставке ДТ ещё нет результата
-POST {{api}}/trips/{{tripId}}/complete
-Authorization: Basic dispatch1 password
-Content-Type: application/json
+# ======================== UC-03. Урегулирование отклонения (поставка ДТ) ========================
 
-{"residual_action": "no_residual"}
-
-### UC-02 шаг 8 (вторая поставка) → А2. Оператор АЗС фиксирует, что в резервуаре 3 свободно только 4000 л
-PUT {{api}}/tanks/3/measurement
-Authorization: Basic station1 password
-Content-Type: application/json
-
-{"current_volume": 26000, "available_volume": 4000}
-
-### UC-02 шаг 5 → А2. Система отказывает в допуске к сливу ДТ (BR-12)
-POST {{api}}/deliveries/{{dtDeliveryId}}/admit
-Authorization: Basic station1 password
-
-# =====================================================================================================
-# UC-03. Урегулирование отклонения (основной поток) — нехватка места в резервуаре АЗС.
-# Участники: оператор АЗС (station1), диспетчер (dispatch1), водитель (driver1)
-# =====================================================================================================
-
-### UC-03 шаг 1. Оператор АЗС регистрирует причину отклонения и фактические данные (FR-26)
+### Оператор АЗС: зарегистрировать отклонение
 POST {{api}}/deviations
 Authorization: Basic station1 password
 Content-Type: application/json
 
-{"trip_id": {{tripId}}, "delivery_id": {{dtDeliveryId}}, "type": "insufficient_space", "description": "В резервуаре 3 свободно 4000 л"}
+{"trip_id": {{tripId}}, "delivery_id": {{dtDeliveryId}}, "type": "insufficient_space", "description": "В резервуаре 3 есть место только для 4000 л"}
 
-> {% client.global.set("spaceDevId", response.body.id); %}
+> {% client.global.set("devId", response.body.id); %}
 
-### UC-03 шаг 2. Система блокирует продолжение операции: рейс приостановлен
-GET {{api}}/trips/{{tripId}}
-Authorization: Basic dispatch1 password
-
-###
-POST {{api}}/deliveries/{{dtDeliveryId}}/start
-Authorization: Basic driver1 password
-
-### UC-03 шаги 3–4 → А1. Частичный слив 8000 л: больше, чем в отсеке, — система отклоняет вариант (BR-06)
-POST {{api}}/deviations/{{spaceDevId}}/preview
-Authorization: Basic dispatch1 password
-Content-Type: application/json
-
-{"decision": "partial_discharge", "volume": 8000}
-
-### UC-03 А1. Утвердить недопустимое решение нельзя
-POST {{api}}/deviations/{{spaceDevId}}/decide
-Authorization: Basic dispatch1 password
-Content-Type: application/json
-
-{"decision": "partial_discharge", "volume": 8000}
-
-### UC-03 шаги 3–4. Диспетчер выбирает другой вариант — частичный слив 4000 л; система пересчитывает
-# оставшийся план с учётом фактических остатков (FR-28)
-POST {{api}}/deviations/{{spaceDevId}}/preview
+### Диспетчер: выбрать решение по отклонению (пересчёт оставшегося плана без сохранения)
+POST {{api}}/deviations/{{devId}}/preview
 Authorization: Basic dispatch1 password
 Content-Type: application/json
 
 {"decision": "partial_discharge", "volume": 4000}
 
-### UC-03 шаг 5. Диспетчер утверждает решение — resolve_deviation (FR-27); рейс продолжается
-POST {{api}}/deviations/{{spaceDevId}}/decide
+### Диспетчер: утвердить допустимое решение
+POST {{api}}/deviations/{{devId}}/decide
 Authorization: Basic dispatch1 password
 Content-Type: application/json
 
 {"decision": "partial_discharge", "volume": 4000}
 
-###
-GET {{api}}/trips/{{tripId}}
-Authorization: Basic dispatch1 password
-
-### UC-03 шаг 6. Оператор АЗС и водитель выполняют решение: допуск к сливу 4000 л
+### Исполнение решения: частичный слив ДТ 4000 л и приёмка
 POST {{api}}/deliveries/{{dtDeliveryId}}/admit
 Authorization: Basic station1 password
 
@@ -341,64 +173,26 @@ Content-Type: application/json
 
 {"volume": 4000}
 
-### UC-03 шаг 7. Водитель регистрирует результат; система сохраняет факт и состояние отклонения
-POST {{api}}/deviations/{{spaceDevId}}/result
+### Водитель: зарегистрировать результат действий
+POST {{api}}/deviations/{{devId}}/result
 Authorization: Basic driver1 password
 Content-Type: application/json
 
-{"result": "Слито 4000 л, остаток ДТ в отсеке — возврат на нефтебазу"}
+{"result": "Слито 4000 л, остаток ДТ возвращается на нефтебазу"}
 
-### UC-03 шаг 8. Диспетчер проверяет результат и закрывает отклонение
-POST {{api}}/deviations/{{spaceDevId}}/close
+### Диспетчер: закрыть отклонение
+POST {{api}}/deviations/{{devId}}/close
 Authorization: Basic dispatch1 password
 
-# =====================================================================================================
-# UC-02 (окончание). Диспетчер проверяет результаты и завершает рейс
-# =====================================================================================================
+# ======================== UC-02 (окончание) ========================
 
-### UC-02 шаг 9. Результаты поставок, остатки и отклонения рейса (FR-32)
-GET {{api}}/trips/{{tripId}}
-Authorization: Basic dispatch1 password
-
-### UC-02 шаг 9 → А3. «Остатка нет» не принимается: в отсеке осталось ДТ — процедура complete_trip
-POST {{api}}/trips/{{tripId}}/complete
-Authorization: Basic dispatch1 password
-Content-Type: application/json
-
-{"residual_action": "no_residual"}
-
-### UC-02 шаг 9. Диспетчер завершает рейс с возвратом остатка на нефтебазу (FR-31)
+### Диспетчер: завершить рейс (остаток ДТ — возврат на нефтебазу)
 POST {{api}}/trips/{{tripId}}/complete
 Authorization: Basic dispatch1 password
 Content-Type: application/json
 
 {"residual_action": "return_to_depot"}
 
-### Итог. Оператор АЗС видит исполнение заявки и историю (FR-30, FR-32):
-# АИ-92 принят полностью, ДТ — 4000 из минимальных 6000 л → заявка частично исполнена
+### Итог: заявка и её история
 GET {{api}}/requests/{{requestId}}
 Authorization: Basic station1 password
-
-# =====================================================================================================
-# Права доступа (FR-02)
-# =====================================================================================================
-
-### Оператор АЗС не может планировать рейсы
-POST {{api}}/trips/plan
-Authorization: Basic station1 password
-Content-Type: application/json
-
-{}
-
-### Водитель не видит заявки
-GET {{api}}/requests
-Authorization: Basic driver1 password
-
-### Чужой рейс недоступен: оператор АЗС № 2 не участвует в рейсе
-GET {{api}}/trips/{{tripId}}
-Authorization: Basic station2 password
-
-### Неверный пароль
-GET {{api}}/auth/me
-Authorization: Basic dispatch1 wrong
-
