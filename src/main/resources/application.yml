@@ -3,13 +3,11 @@ server:
 
 spring:
   datasource:
+    # схема БД этапа 2 уже создана скриптами db/*.sql; приложение её не создаёт и не меняет (ddl-auto: none)
     # stringtype=unspecified позволяет передавать строки в столбцы перечислимых типов PostgreSQL
     url: ${DB_URL:jdbc:postgresql://localhost:5433/fuel?currentSchema=fuel_delivery&stringtype=unspecified}
     username: ${DB_USER:fuel}
     password: ${DB_PASSWORD:fuel}
-  flyway:
-    schemas: ${DB_SCHEMA:fuel_delivery}
-    default-schema: ${DB_SCHEMA:fuel_delivery}
   jpa:
     open-in-view: false
     hibernate:

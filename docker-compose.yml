@@ -14,6 +14,9 @@ services:
       - "5433:5432"
     volumes:
       - fuel-db:/var/lib/postgresql/data
+      # при первом запуске (пустой том) выполняются скрипты БД этапа 2 из db/ по порядку имён
+      - ./db:/stage2:ro
+      - ./docker/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U fuel -d fuel"]
       interval: 3s
@@ -29,7 +32,6 @@ services:
       DB_URL: jdbc:postgresql://db:5432/fuel?currentSchema=fuel_delivery&stringtype=unspecified
       DB_USER: fuel
       DB_PASSWORD: fuel
-      # часовой пояс сеанса JDBC: от него считаются даты тестовых данных («завтра 08:00»)
       JAVA_TOOL_OPTIONS: -Duser.timezone=Europe/Moscow
     ports:
       - "${APP_PORT:-8080}:8080"   # другой порт хоста: $env:APP_PORT=8081; docker compose up -d

@@ -6,7 +6,7 @@ NFR-01 – NFR-06, правила BR-01 – BR-13.
 
 | Часть | Технологии |
 |---|---|
-| Приложение | Java 17, Spring Boot 3.5 (Spring MVC — REST API, Spring Security, Spring Data JPA / Hibernate), Flyway |
+| Приложение | Java 17, Spring Boot 3.5 (Spring MVC — REST API, Spring Security, Spring Data JPA / Hibernate) |
 | БД | PostgreSQL (скрипты этапа 2: таблицы, триггеры, функции и процедуры PL/pgSQL, индексы, тестовые данные) |
 | Сборка и тесты | Gradle, JUnit 5 |
 
@@ -18,7 +18,7 @@ NFR-01 – NFR-06, правила BR-01 – BR-13.
 | Пункт задания | Где |
 |---|---|
 | 1. Диаграмма классов общей архитектуры | [`docs/architecture.md`](docs/architecture.md) |
-| 2. Уровень хранения на основе БД этапа 2 | пакеты `repository` (репозитории Spring Data JPA) и `entity`; схема БД — `src/main/resources/db/migration` (скрипты этапа 2 без изменений) |
+| 2. Уровень хранения на основе БД этапа 2 | пакеты `repository` (репозитории Spring Data JPA) и `entity`; схема БД — `db/` (скрипты этапа 2 без изменений; приложение схему не создаёт и не меняет, а работает с уже созданной) |
 | 3. Использование функций/процедур PL/pgSQL этапа 2 | методы репозиториев с `@Query(nativeQuery = true)` вызывают `check_trip_plan`, `available_trucks`, `approve_trip`, `admit_discharge`, `accept_delivery`, `resolve_deviation`, `complete_trip` (таблица в `docs/architecture.md`). Проверки, которые они выполняют, в Java не повторяются: например, кандидат плана принимается, только если `check_trip_plan` не нашла нарушений |
 | 4. Уровень бизнес-логики по бизнес-процессам этапа 1 | пакет `service`: `RequestService`, `PlannerService` (UC-01), `TripService` (UC-02), `DeviationService` (UC-03), `AuditService` |
 
@@ -53,13 +53,14 @@ docker compose up -d
 Логи приложения: `docker compose logs -f app`. После изменения кода — снова `docker compose up -d --build`.
 
 * PostgreSQL доступен и с хоста: порт **5433**, БД `fuel`, пользователь/пароль `fuel`.
-* При первом запуске Flyway создаёт схему `fuel_delivery` и выполняет скрипты
-  `src/main/resources/db/migration/V1…V5` (скрипты этапа 2) — в том числе заполняет тестовые данные.
+* При первом запуске (пустой том БД) PostgreSQL создаёт схему `fuel_delivery` и выполняет в ней скрипты
+  этапа 2 `db/01…05` (`docker/init-db.sh`, каждый скрипт — одна транзакция) — в том числе заполняет тестовые данные.
   Даты в тестовых данных считаются **от дня первого запуска** («вчера», «сегодня», «завтра»), время — по Москве.
 
 ### Без Docker для приложения
 
-Нужен JDK 17+. База — из компоуза (`docker compose up -d db`) или своя PostgreSQL на порту 5433:
+Нужен JDK 17+. База — из компоуза (`docker compose up -d db`) или своя PostgreSQL, в которой уже выполнены
+скрипты `db/01…05` (на порту 5433, схема `fuel_delivery`, либо свои параметры подключения):
 
 ```powershell
 .\gradlew.bat bootJar
@@ -73,20 +74,27 @@ java -jar build\libs\app.jar
 Тесты: `.\gradlew.bat test`.
 
 Параметры подключения задаются переменными окружения: `DB_URL`, `DB_USER`, `DB_PASSWORD`,
-`DB_SCHEMA` (по умолчанию `fuel_delivery`), `PORT` (по умолчанию 8080).
+`PORT` (по умолчанию 8080). Схема задаётся параметром `currentSchema` в `DB_URL`.
 
 ### Развёртывание на Helios (NFR-01)
 
+Приложение работает с БД этапа 2, уже созданной в схеме пользователя (`sXXXXXX` в базе `studs`);
+в базе ничего не создаёт и не меняет.
+
 ```bash
-scp -P 2222 build/libs/app.jar sXXXXXX@se.ifmo.ru:~/
-ssh -p 2222 sXXXXXX@se.ifmo.ru
-DB_URL='jdbc:postgresql://pg:5432/studs?currentSchema=fuel_delivery&stringtype=unspecified' \
-DB_USER=sXXXXXX DB_PASSWORD=<пароль из ~/.pgpass> PORT=<свободный порт> java -jar app.jar
+scp -P 2222 build/libs/app.jar sXXXXXX@helios.cs.ifmo.ru:~/fuel-app.jar
+ssh -p 2222 sXXXXXX@helios.cs.ifmo.ru
+PORT=24781 DB_URL="jdbc:postgresql://pg:5432/studs?currentSchema=sXXXXXX&stringtype=unspecified" \
+DB_USER=sXXXXXX DB_PASSWORD="$(grep -m1 sXXXXXX ~/.pgpass | cut -d: -f5)" \
+nohup java -Xmx512m -Duser.timezone=Europe/Moscow -jar ~/fuel-app.jar > ~/fuel-app.log 2>&1 & echo $! > ~/fuel-app.pid
 ```
 
-Flyway создаёт схему `fuel_delivery` сам. Если создавать схемы нельзя, укажите свою **пустую** схему:
-`currentSchema=<схема>` в `DB_URL` и `DB_SCHEMA=<схема>`. Доступ с локальной машины — через туннель:
-`ssh -p 2222 -L 8080:localhost:<порт> sXXXXXX@se.ifmo.ru`.
+* `-Xmx512m` обязателен: без него JVM на helios пытается зарезервировать ~30 ГБ и не стартует.
+* Остановить: `kill $(cat ~/fuel-app.pid)`, лог — `~/fuel-app.log`.
+* Доступ с локальной машины — через туннель `ssh -p 2222 -L 24781:localhost:24781 sXXXXXX@helios.cs.ifmo.ru`,
+  затем http://localhost:24781/api.
+* Данные на helios — свои (не тестовые из `db/05_data.sql`), поэтому номера рейсов и заявок в сценариях
+  раздела 3 и в `scripts/check-scenarios.mjs` к ним не относятся.
 
 ---
 
@@ -228,7 +236,8 @@ src/main/java/ru/itmo/fuel/
   entity/       JPA-сущности таблиц БД; таблицы связей (depot_product, compartment_product,
                 compartment_axle_load) — коллекции @ElementCollection внутри Depot и Compartment
   config/       обработка ошибок, сериализация JSON
-src/main/resources/db/migration/   скрипты БД этапа 2 (Flyway)
+db/              скрипты БД этапа 2 (таблицы, триггеры, функции, индексы, тестовые данные)
+docker/          инициализация БД локального стенда
 src/test/java/  JUnit-тесты распределения по отсекам
 docs/           диаграмма классов и описание архитектуры
 api/            пошаговые запросы сценариев (HTTP Client)
