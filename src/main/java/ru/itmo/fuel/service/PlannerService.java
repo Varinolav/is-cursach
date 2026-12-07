@@ -8,8 +8,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import ru.itmo.fuel.config.ApiExceptionHandler;
-import ru.itmo.fuel.repository.PlannerDao;
-import ru.itmo.fuel.repository.TripDao;
+import ru.itmo.fuel.entity.*;
+import ru.itmo.fuel.repository.*;
 import ru.itmo.fuel.security.CurrentUser;
 
 import java.math.BigDecimal;
@@ -43,8 +43,21 @@ public class PlannerService {
     private static final int MAX_ORDERS = 5;
     private static final int MAX_SEARCH_NODES = 20000;
 
-    private final PlannerDao dao;
-    private final TripDao trips;
+    private final FuelRequestRepository requests;
+    private final RequestLineRepository requestLines;
+    private final DepotRepository depots;
+    private final DepotProductRepository depotProducts;
+    private final StationRepository stations;
+    private final TruckRepository trucks;
+    private final TruckParametersRepository truckParameters;
+    private final CompartmentRepository compartments;
+    private final CompartmentProductRepository compartmentProducts;
+    private final CompartmentFillRuleRepository fillRules;
+    private final AppUserRepository users;
+    private final TripRepository trips;
+    private final TripStopRepository tripStops;
+    private final CompartmentLoadRepository compartmentLoads;
+    private final DeliveryRepository deliveries;
     private final PlatformTransactionManager transactionManager;
     private final AuditService audit;
 
@@ -219,38 +232,39 @@ public class PlannerService {
     private List<Line> loadLines(List<Integer> requestIds, List<String> reasons) {
         List<Line> result = new ArrayList<>();
         for (Integer requestId : requestIds) {
-            String status = dao.findRequestStatus(requestId)
-                    .orElseThrow(() -> BusinessException.notFound("Заявка " + requestId));
+            String status = requests.findById(requestId)
+                    .orElseThrow(() -> BusinessException.notFound("Заявка " + requestId)).getStatus();
             if (!status.equals("submitted") && !status.equals("partially_done")) {
                 reasons.add("Заявка " + requestId + " не ожидает планирования (статус " + status + ")");
                 continue;
             }
-            for (PlannerDao.RequestLineRow row : dao.findRequestLines(requestId)) {
-                double done = row.doneOrPlanned();
-                double min = Math.max(row.minVolume() - done, 0);
-                double max = row.maxVolume() - done;
+            for (Map<String, Object> row : requestLines.findForPlanning(requestId)) {
+                double done = number(row.get("done_or_planned"));
+                double min = Math.max(number(row.get("min_volume")) - done, 0);
+                double max = number(row.get("max_volume")) - done;
                 if (min <= 0) {
                     continue; // минимальная потребность по строке уже обеспечена
                 }
+                double tankAvailable = number(row.get("tank_available"));
                 Line l = new Line();
-                l.id = row.id();
-                l.stationId = row.stationId();
-                l.productId = row.productId();
-                l.productName = row.productName();
-                l.tankNumber = row.tankNumber();
-                l.needsPump = row.needsPump();
-                l.windowStart = row.windowStart();
-                l.windowEnd = row.windowEnd();
+                l.id = (Integer) row.get("id");
+                l.stationId = (Integer) row.get("station_id");
+                l.productId = (Integer) row.get("product_id");
+                l.productName = (String) row.get("product_name");
+                l.tankNumber = ((Number) row.get("tank_number")).intValue();
+                l.needsPump = Boolean.TRUE.equals(row.get("needs_pump"));
+                l.windowStart = dateTime(row.get("window_start"));
+                l.windowEnd = dateTime(row.get("window_end"));
                 l.min = min;
-                l.max = Math.min(max, row.tankAvailable());
+                l.max = Math.min(max, tankAvailable);
                 if (l.max < l.min) {
                     reasons.add("Строка заявки " + l.id + " (" + l.productName + ", резервуар " + l.tankNumber
-                            + "): доступный объём резервуара " + row.tankAvailable()
+                            + "): доступный объём резервуара " + tankAvailable
                             + " л меньше требуемого минимума " + l.min + " л (BR-12)");
                     continue;
                 }
-                BigDecimal preferred = row.preferredVolume();
-                double pref = preferred == null ? l.max : preferred.doubleValue() - done;
+                Object preferred = row.get("preferred_volume");
+                double pref = preferred == null ? l.max : number(preferred) - done;
                 l.target = Math.max(l.min, Math.min(pref, l.max));
                 result.add(l);
             }
@@ -266,7 +280,8 @@ public class PlannerService {
             names.put(l.productId, l.productName);
         }
         need.forEach((productId, volume) -> {
-            double available = dao.depotStock(depotId, productId);
+            double available = depotProducts.findByDepotIdAndProductId(depotId, productId)
+                    .map(dp -> dp.getAvailableVolume().doubleValue()).orElse(0.0);
             if (available < volume) {
                 reasons.add("На нефтебазе недостаточно продукта " + names.get(productId) + ": есть "
                         + available + " л, нужно не менее " + volume + " л");
@@ -275,32 +290,49 @@ public class PlannerService {
     }
 
     private Point loadDepot(int depotId) {
-        return toPoint(dao.findDepot(depotId).orElseThrow(() -> BusinessException.notFound("Нефтебаза")));
+        Depot depot = depots.findById(depotId).orElseThrow(() -> BusinessException.notFound("Нефтебаза"));
+        return point(depot.getId(), depot.getName(), depot.getLatitude(), depot.getLongitude(), 0);
     }
 
     private Map<Integer, Point> loadStations(List<Line> lines) {
         Map<Integer, Point> result = new LinkedHashMap<>();
         for (Line l : lines) {
             if (!result.containsKey(l.stationId)) {
-                result.put(l.stationId, toPoint(dao.findStation(l.stationId)));
+                Station s = stations.findById(l.stationId).orElseThrow(() -> BusinessException.notFound("АЗС"));
+                result.put(l.stationId, point(s.getId(), s.getName(), s.getLatitude(), s.getLongitude(),
+                        s.getServiceMinutes()));
             }
         }
         return result;
     }
 
-    private static Point toPoint(PlannerDao.PointRow row) {
+    private static Point point(int id, String name, BigDecimal lat, BigDecimal lon, int serviceMinutes) {
         Point p = new Point();
-        p.id = row.id();
-        p.name = row.name();
-        p.lat = row.latitude();
-        p.lon = row.longitude();
-        p.serviceMinutes = row.serviceMinutes();
+        p.id = id;
+        p.name = name;
+        p.lat = lat.doubleValue();
+        p.lon = lon.doubleValue();
+        p.serviceMinutes = serviceMinutes;
         return p;
+    }
+
+    private static double number(Object value) {
+        return ((Number) value).doubleValue();
+    }
+
+    private static OffsetDateTime dateTime(Object value) {
+        if (value instanceof OffsetDateTime odt) {
+            return odt;
+        }
+        if (value instanceof java.time.Instant instant) {
+            return instant.atZone(java.time.ZoneId.systemDefault()).toOffsetDateTime();
+        }
+        return ((java.sql.Timestamp) value).toInstant().atZone(java.time.ZoneId.systemDefault()).toOffsetDateTime();
     }
 
     /** Кандидаты — бензовозы, которые функция available_trucks считает свободными на время рейса. */
     private List<Truck> loadTrucks(PlanDto dto, OffsetDateTime end, List<String> reasons) {
-        List<Integer> ids = dao.availableTrucks(dto.start(), end);
+        List<Integer> ids = trucks.findAvailableIds(dto.start(), end);
         if (dto.truckId() != null) {
             if (!ids.contains(dto.truckId())) {
                 reasons.add("Выбранный бензовоз недоступен или занят другим рейсом в это время (FR-16)");
@@ -308,28 +340,30 @@ public class PlannerService {
             }
             ids = List.of(dto.truckId());
         }
-        List<Truck> trucks = new ArrayList<>();
+        List<Truck> result = new ArrayList<>();
         for (Integer id : ids) {
-            PlannerDao.TruckRow row = dao.findTruck(id);
+            TruckParameters params = truckParameters.findById(id).orElseThrow();
             Truck t = new Truck();
-            t.id = row.id();
-            t.regNumber = row.regNumber();
-            t.hasPump = row.hasPump();
-            t.hasMeter = row.hasMeter();
-            for (PlannerDao.CompartmentRow cr : dao.findCompartments(id)) {
+            t.id = id;
+            t.regNumber = trucks.findById(id).orElseThrow().getRegNumber();
+            t.hasPump = Boolean.TRUE.equals(params.getHasPump());
+            t.hasMeter = Boolean.TRUE.equals(params.getHasMeter());
+            for (Compartment compartment : compartments.findByTruckIdOrderByNumber(id)) {
                 Comp c = new Comp();
-                c.id = cr.id();
-                c.number = cr.number();
-                c.capacity = cr.capacity();
-                c.products.addAll(dao.findCompartmentProducts(c.id));
-                for (PlannerDao.VolumeRange r : dao.findLoadingRanges(c.id)) {
-                    c.loadRules.add(new double[]{r.min(), r.max()});
+                c.id = compartment.getId();
+                c.number = compartment.getNumber();
+                c.capacity = compartment.getCapacity().doubleValue();
+                for (CompartmentProduct cp : compartmentProducts.findByCompartmentId(c.id)) {
+                    c.products.add(cp.getProductId());
+                }
+                for (CompartmentFillRule r : fillRules.findByCompartmentIdAndPurpose(c.id, "loading")) {
+                    c.loadRules.add(new double[]{r.getMinVolume().doubleValue(), r.getMaxVolume().doubleValue()});
                 }
                 t.comps.add(c);
             }
-            trucks.add(t);
+            result.add(t);
         }
-        return trucks;
+        return result;
     }
 
     // ---------- маршрут ----------
@@ -543,7 +577,7 @@ public class PlannerService {
     // ---------- проверка кандидата в БД ----------
 
     private Integer pickDriver(Integer requested, OffsetDateTime from, OffsetDateTime to) {
-        List<Integer> free = dao.findFreeDrivers(from, to);
+        List<Integer> free = users.findFreeDriverIds(from, to);
         if (requested != null) {
             return free.contains(requested) ? requested : null;
         }
@@ -564,21 +598,42 @@ public class PlannerService {
         try {
             return tx.execute(status -> {
                 audit.setUser(user.id());
-                int tripId = dao.insertDraftTrip(truck.id, driverId, dto.depotId(), dto.start(), route.end());
+                ru.itmo.fuel.entity.Trip trip = new ru.itmo.fuel.entity.Trip();
+                trip.setTruckId(truck.id);
+                trip.setDriverId(driverId);
+                trip.setDepotId(dto.depotId());
+                trip.setStatus("draft");
+                trip.setPlannedStart(dto.start());
+                trip.setPlannedEnd(route.end());
+                int tripId = trips.save(trip).getId();
                 Map<Integer, Integer> stopIds = new HashMap<>();
                 for (int k = 0; k < route.stations().size(); k++) {
-                    int stationId = route.stations().get(k);
-                    stopIds.put(stationId, dao.insertStop(tripId, stationId, k + 1, route.serviceStarts().get(k)));
+                    TripStop stop = new TripStop();
+                    stop.setTripId(tripId);
+                    stop.setStationId(route.stations().get(k));
+                    stop.setSeqNo(k + 1);
+                    stop.setPlannedArrival(route.serviceStarts().get(k));
+                    stopIds.put(stop.getStationId(), tripStops.save(stop).getId());
                 }
                 for (Comp c : truck.comps) {
                     if (c.parts.isEmpty()) {
                         continue;
                     }
-                    String mode = c.parts.size() > 1 ? "metered" : "full";
-                    int loadId = dao.insertLoad(tripId, c.id, c.productId, mode, c.load());
+                    CompartmentLoad load = new CompartmentLoad();
+                    load.setTripId(tripId);
+                    load.setCompartmentId(c.id);
+                    load.setProductId(c.productId);
+                    load.setDischargeMode(c.parts.size() > 1 ? "metered" : "full");
+                    load.setPlannedVolume(BigDecimal.valueOf(c.load()));
+                    int loadId = compartmentLoads.save(load).getId();
                     for (double[] part : c.parts) {
                         Line line = lines.get((int) part[0]);
-                        dao.insertDelivery(stopIds.get(line.stationId), line.id, loadId, part[1]);
+                        Delivery delivery = new Delivery();
+                        delivery.setStopId(stopIds.get(line.stationId));
+                        delivery.setRequestLineId(line.id);
+                        delivery.setCompartmentLoadId(loadId);
+                        delivery.setPlannedVolume(BigDecimal.valueOf(part[1]));
+                        deliveries.save(delivery);
                     }
                 }
                 // итоговая проверка кандидата — функцией check_trip_plan этапа 2

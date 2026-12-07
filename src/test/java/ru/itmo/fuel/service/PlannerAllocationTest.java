@@ -14,7 +14,7 @@ class PlannerAllocationTest {
     private static final int AI95 = 2;
     private static final int DT = 4;
 
-    private final PlannerService planner = new PlannerService(null, null, null, null);
+    private final PlannerService planner = new PlannerService(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
 
     private static PlannerService.Truck truck(boolean meter, double... capacities) {
         PlannerService.Truck t = new PlannerService.Truck();

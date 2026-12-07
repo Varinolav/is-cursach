@@ -10,7 +10,6 @@ import ru.itmo.fuel.entity.AppRole;
 import ru.itmo.fuel.entity.AppUser;
 import ru.itmo.fuel.repository.AppRoleRepository;
 import ru.itmo.fuel.repository.AppUserRepository;
-import ru.itmo.fuel.repository.UserDao;
 import ru.itmo.fuel.security.CurrentUser;
 import ru.itmo.fuel.service.BusinessException;
 
@@ -26,7 +25,6 @@ public class UserController {
     private final AppUserRepository users;
     private final AppRoleRepository roles;
     private final PasswordEncoder passwordEncoder;
-    private final UserDao dao;
 
     /** Данные вошедшего пользователя; используется клиентом для проверки логина и пароля. */
     @GetMapping("/auth/me")
@@ -50,13 +48,13 @@ public class UserController {
     @GetMapping("/drivers")
     @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public List<Map<String, Object>> drivers() {
-        return dao.findActiveDrivers();
+        return users.findActiveDrivers();
     }
 
     @GetMapping("/users")
     @PreAuthorize("hasRole('ADMIN')")
     public List<Map<String, Object>> list() {
-        return dao.findAllWithRoles();
+        return users.findAllWithRoles();
     }
 
     public record UserDto(String login, String password, String fullName, Integer roleId,

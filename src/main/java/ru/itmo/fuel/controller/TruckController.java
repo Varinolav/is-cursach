@@ -6,7 +6,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import ru.itmo.fuel.entity.Truck;
 import ru.itmo.fuel.entity.TruckParameters;
-import ru.itmo.fuel.repository.TruckDao;
 import ru.itmo.fuel.repository.TruckParametersRepository;
 import ru.itmo.fuel.repository.TruckRepository;
 import ru.itmo.fuel.service.BusinessException;
@@ -26,7 +25,6 @@ import java.util.Map;
 public class TruckController {
     private final TruckRepository trucks;
     private final TruckParametersRepository parameters;
-    private final TruckDao dao;
 
     public record TruckDto(Integer id, String regNumber, Boolean available, BigDecimal curbMass,
                            BigDecimal maxGrossMass, Boolean hasPump, Boolean hasMeter) {
@@ -34,13 +32,13 @@ public class TruckController {
 
     @GetMapping
     public List<Map<String, Object>> list() {
-        return dao.findAllWithParameters();
+        return trucks.findAllWithParameters();
     }
 
     /** Бензовозы, свободные в интервале времени (функция available_trucks, FR-16). */
     @GetMapping("/available")
     public List<Map<String, Object>> available(@RequestParam OffsetDateTime from, @RequestParam OffsetDateTime to) {
-        return dao.availableTrucks(from, to);
+        return trucks.findAvailable(from, to);
     }
 
     @PostMapping

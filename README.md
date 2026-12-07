@@ -6,7 +6,7 @@ NFR-01 – NFR-06, правила BR-01 – BR-13.
 
 | Часть | Технологии |
 |---|---|
-| Приложение | Java 17, Spring Boot 3.5 (Spring MVC — REST API, Spring Security, Spring Data JPA / Hibernate, JdbcTemplate), Flyway |
+| Приложение | Java 17, Spring Boot 3.5 (Spring MVC — REST API, Spring Security, Spring Data JPA / Hibernate), Flyway |
 | БД | PostgreSQL (скрипты этапа 2: таблицы, триггеры, функции и процедуры PL/pgSQL, индексы, тестовые данные) |
 | Сборка и тесты | Gradle, JUnit 5 |
 
@@ -18,8 +18,8 @@ NFR-01 – NFR-06, правила BR-01 – BR-13.
 | Пункт задания | Где |
 |---|---|
 | 1. Диаграмма классов общей архитектуры | [`docs/architecture.md`](docs/architecture.md) |
-| 2. Уровень хранения на основе БД этапа 2 | пакеты `repository` (DAO и JPA-репозитории) и `entity`; схема БД — `src/main/resources/db/migration` (скрипты этапа 2 без изменений) |
-| 3. Использование функций/процедур PL/pgSQL этапа 2 | DAO вызывают `check_trip_plan`, `available_trucks`, `approve_trip`, `admit_discharge`, `accept_delivery`, `resolve_deviation`, `complete_trip` (таблица в `docs/architecture.md`). Проверки, которые они выполняют, в Java не повторяются: например, кандидат плана принимается, только если `check_trip_plan` не нашла нарушений |
+| 2. Уровень хранения на основе БД этапа 2 | пакеты `repository` (репозитории Spring Data JPA) и `entity`; схема БД — `src/main/resources/db/migration` (скрипты этапа 2 без изменений) |
+| 3. Использование функций/процедур PL/pgSQL этапа 2 | методы репозиториев с `@Query(nativeQuery = true)` вызывают `check_trip_plan`, `available_trucks`, `approve_trip`, `admit_discharge`, `accept_delivery`, `resolve_deviation`, `complete_trip` (таблица в `docs/architecture.md`). Проверки, которые они выполняют, в Java не повторяются: например, кандидат плана принимается, только если `check_trip_plan` не нашла нарушений |
 | 4. Уровень бизнес-логики по бизнес-процессам этапа 1 | пакет `service`: `RequestService`, `PlannerService` (UC-01), `TripService` (UC-02), `DeviationService` (UC-03), `AuditService` |
 
 ---
@@ -46,6 +46,9 @@ docker compose down -v
 ```powershell
 docker compose up -d
 ```
+
+Если порт 8080 занят, приложение можно опубликовать на другом: `$env:APP_PORT=8081; docker compose up -d`
+(для проверки сценариев тогда `$env:API_URL='http://localhost:8081/api'`).
 
 Логи приложения: `docker compose logs -f app`. После изменения кода — снова `docker compose up -d --build`.
 
@@ -197,15 +200,15 @@ node scripts\check-scenarios.mjs
 
 | Требование | Где реализовано |
 |---|---|
-| FR-01 вход | `SecurityConfig` (HTTP Basic), `UserDao.findByLogin`, `GET /api/auth/me` |
+| FR-01 вход | `SecurityConfig` (HTTP Basic), `AppUserRepository.findAccount`, `GET /api/auth/me` |
 | FR-02 права на каждой операции | `@PreAuthorize` в контроллерах + проверки принадлежности АЗС/нефтебазы/рейса в сервисах |
 | FR-03, FR-04 справочники, роли | `CrudController` и наследники, `UserController` (`admin`); триггер `check_user_role` |
 | FR-05 – FR-07 заявки, замер резервуара | `RequestService`, `TankController.measure` |
-| FR-08 – FR-14 планирование | `PlannerService` + `PlannerDao`: функции `available_trucks`, `check_trip_plan` (внутри — `fill_allowed`) |
+| FR-08 – FR-14 планирование | `PlannerService`: функции `available_trucks`, `check_trip_plan` (внутри — `fill_allowed`) |
 | FR-15, FR-16 утверждение, занятость машины | процедура `approve_trip`, триггер `check_trip` |
-| FR-17 – FR-25 загрузка, слив | `TripService` + `TripDao`: триггеры `check_compartment_load`, `check_delivery`, `update_load_rest`, процедура `admit_discharge` |
-| FR-26 – FR-28 отклонения | `DeviationService` + `DeviationDao`: процедура `resolve_deviation` |
-| FR-29, FR-30 приёмка, исполнение заявки | процедура `accept_delivery`, `RequestDao.findLinesWithProgress` |
+| FR-17 – FR-25 загрузка, слив | `TripService`: триггеры `check_compartment_load`, `check_delivery`, `update_load_rest`, процедура `admit_discharge` |
+| FR-26 – FR-28 отклонения | `DeviationService`: процедура `resolve_deviation` |
+| FR-29, FR-30 приёмка, исполнение заявки | процедура `accept_delivery`, `RequestLineRepository.findWithProgress` |
 | FR-31 завершение рейса | процедура `complete_trip` |
 | FR-32 состояние и история | журнал `operation_log` (триггер `log_change`), поле `history` в карточках заявки и рейса |
 | NFR-03 время планирования | перебор ограничен (≤ 5 порядков АЗС на машину, ≤ 20 000 узлов распределения) |
@@ -220,8 +223,8 @@ src/main/java/ru/itmo/fuel/
   controller/   REST API (уровень представления)
   security/     вход (HTTP Basic) и роли
   service/      бизнес-логика: заявки, планирование, рейсы, отклонения, журнал
-  repository/   уровень хранения: *Dao — SQL и вызовы функций/процедур PL/pgSQL, *Repository — Spring Data JPA
-  entity/       JPA-сущности справочников и заявок
+  repository/   уровень хранения: репозитории Spring Data JPA; нативные @Query — сложные выборки и вызовы функций/процедур PL/pgSQL
+  entity/       JPA-сущности таблиц БД
   config/       обработка ошибок, сериализация JSON
 src/main/resources/db/migration/   скрипты БД этапа 2 (Flyway)
 src/test/java/  JUnit-тесты распределения по отсекам

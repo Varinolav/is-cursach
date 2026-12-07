@@ -3,7 +3,7 @@ package ru.itmo.fuel.security;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import ru.itmo.fuel.repository.UserDao;
+import ru.itmo.fuel.repository.AppUserRepository;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -41,7 +41,12 @@ public class SecurityConfig {
     }
 
     @Bean
-    public UserDetailsService userDetailsService(UserDao users) {
-        return login -> users.findByLogin(login).orElseThrow(() -> new UsernameNotFoundException(login));
+    public UserDetailsService userDetailsService(AppUserRepository users) {
+        return login -> users.findAccount(login)
+                .map(u -> new CurrentUser((Integer) u.get("id"), (String) u.get("login"),
+                        (String) u.get("password_hash"), (String) u.get("full_name"), (String) u.get("role"),
+                        (Integer) u.get("station_id"), (Integer) u.get("depot_id"),
+                        Boolean.TRUE.equals(u.get("is_active"))))
+                .orElseThrow(() -> new UsernameNotFoundException(login));
     }
 }

@@ -7,7 +7,10 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import ru.itmo.fuel.config.ApiExceptionHandler;
-import ru.itmo.fuel.repository.DeviationDao;
+import ru.itmo.fuel.entity.Deviation;
+import ru.itmo.fuel.entity.Trip;
+import ru.itmo.fuel.repository.DeliveryRepository;
+import ru.itmo.fuel.repository.DeviationRepository;
 import ru.itmo.fuel.security.CurrentUser;
 
 import java.math.BigDecimal;
@@ -25,7 +28,8 @@ import java.util.Set;
 public class DeviationService {
     private static final Set<String> ACTIVE_TRIP = Set.of("approved", "loading", "ready", "in_progress", "suspended");
 
-    private final DeviationDao dao;
+    private final DeviationRepository deviations;
+    private final DeliveryRepository deliveries;
     private final AuditService audit;
     private final TripService trips;
     private final PlatformTransactionManager transactionManager;
@@ -37,7 +41,7 @@ public class DeviationService {
     }
 
     public List<Map<String, Object>> list(CurrentUser user) {
-        List<Map<String, Object>> all = dao.findAll();
+        List<Map<String, Object>> all = deviations.findAllWithTrip();
         if (user.is(CurrentUser.DISPATCHER) || user.is(CurrentUser.ADMIN)) {
             return all;
         }
@@ -52,11 +56,11 @@ public class DeviationService {
         if (dto.tripId() == null || dto.type() == null || dto.description() == null || dto.description().isBlank()) {
             throw new BusinessException("Укажите рейс, тип и описание отклонения с фактическими данными");
         }
-        Map<String, Object> trip = trips.trip(dto.tripId());
+        Trip trip = trips.trip(dto.tripId());
         if (!trips.isParticipant(user, trip)) {
             throw BusinessException.forbidden();
         }
-        if (!ACTIVE_TRIP.contains((String) trip.get("status"))) {
+        if (!ACTIVE_TRIP.contains(trip.getStatus())) {
             throw new BusinessException("Рейс не исполняется: отклонение не может быть зарегистрировано");
         }
         if (dto.deliveryId() != null) {
@@ -68,8 +72,13 @@ public class DeviationService {
                 throw BusinessException.forbidden();
             }
         }
-        int id = dao.insert(dto.tripId(), dto.deliveryId(), dto.type(), dto.description());
-        if ("in_progress".equals(trip.get("status"))) {
+        Deviation deviation = new Deviation();
+        deviation.setTripId(dto.tripId());
+        deviation.setDeliveryId(dto.deliveryId());
+        deviation.setType(dto.type());
+        deviation.setDescription(dto.description());
+        int id = deviations.save(deviation).getId();
+        if ("in_progress".equals(trip.getStatus())) {
             trips.suspend(dto.tripId());
         }
         return Map.of("id", id);
@@ -80,15 +89,15 @@ public class DeviationService {
      * решение применяется процедурой resolve_deviation в транзакции, которая всегда откатывается.
      */
     public Map<String, Object> preview(CurrentUser user, int id, DecisionDto dto) {
-        Map<String, Object> deviation = load(id);
+        Deviation deviation = load(id);
         validate(deviation, dto);
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         Map<String, Object> result = new LinkedHashMap<>();
         try {
             tx.executeWithoutResult(status -> {
                 status.setRollbackOnly();
-                dao.resolveDeviation(id, dto.decision(), dto.volume());
-                result.put("deliveries", dao.findTripDeliveries(deviation.get("trip_id")));
+                deviations.resolveDeviation(id, dto.decision(), dto.volume());
+                result.put("deliveries", deliveries.findByTrip(deviation.getTripId()));
             });
             result.put("allowed", true);
             result.put("message", "Решение допустимо: нарушений в оставшейся части рейса нет");
@@ -103,53 +112,53 @@ public class DeviationService {
     @Transactional
     public void decide(CurrentUser user, int id, DecisionDto dto) {
         audit.setUser(user.id());
-        Map<String, Object> deviation = load(id);
+        Deviation deviation = load(id);
         validate(deviation, dto);
-        dao.resolveDeviation(id, dto.decision(), dto.volume());
-        trips.resumeIfNoOpenDeviations((Integer) deviation.get("trip_id"));
+        deviations.resolveDeviation(id, dto.decision(), dto.volume());
+        trips.resumeIfNoOpenDeviations(deviation.getTripId());
     }
 
     /** Участник фиксирует результат выполнения решения. */
     @Transactional
     public void result(CurrentUser user, int id, String text) {
         audit.setUser(user.id());
-        Map<String, Object> deviation = load(id);
-        Map<String, Object> trip = trips.trip((Integer) deviation.get("trip_id"));
+        Deviation deviation = load(id);
+        Trip trip = trips.trip(deviation.getTripId());
         if (!user.is(CurrentUser.DISPATCHER) && !trips.isParticipant(user, trip)) {
             throw BusinessException.forbidden();
         }
-        if (!"decided".equals(deviation.get("status"))) {
+        if (!"decided".equals(deviation.getStatus())) {
             throw new BusinessException("Результат регистрируется после решения диспетчера");
         }
         if (text == null || text.isBlank()) {
             throw new BusinessException("Опишите результат выполненного действия");
         }
-        dao.setResult(id, text);
+        deviations.setResult(id, text);
     }
 
     /** Закрытие отклонения после проверки результата диспетчером. */
     @Transactional
     public void close(CurrentUser user, int id) {
         audit.setUser(user.id());
-        Map<String, Object> deviation = load(id);
-        if (!"decided".equals(deviation.get("status"))) {
+        Deviation deviation = load(id);
+        if (!"decided".equals(deviation.getStatus())) {
             throw new BusinessException("Закрыть можно только отклонение с принятым решением");
         }
-        if (deviation.get("result") == null) {
+        if (deviation.getResult() == null) {
             throw new BusinessException("Участник ещё не зарегистрировал результат выполнения решения");
         }
-        dao.close(id);
+        deviations.close(id);
     }
 
-    private void validate(Map<String, Object> deviation, DecisionDto dto) {
-        if (!"open".equals(deviation.get("status"))) {
+    private void validate(Deviation deviation, DecisionDto dto) {
+        if (!"open".equals(deviation.getStatus())) {
             throw new BusinessException("Решение по этому отклонению уже принято");
         }
         if (dto.decision() == null) {
             throw new BusinessException("Выберите решение");
         }
         boolean needsDelivery = !dto.decision().equals("wait");
-        if (needsDelivery && deviation.get("delivery_id") == null) {
+        if (needsDelivery && deviation.getDeliveryId() == null) {
             throw new BusinessException("Для этого решения отклонение должно относиться к конкретной поставке");
         }
         if (dto.decision().equals("partial_discharge")) {
@@ -159,7 +168,7 @@ public class DeviationService {
         }
     }
 
-    private Map<String, Object> load(int id) {
-        return dao.findById(id).orElseThrow(() -> BusinessException.notFound("Отклонение"));
+    private Deviation load(int id) {
+        return deviations.findById(id).orElseThrow(() -> BusinessException.notFound("Отклонение"));
     }
 }

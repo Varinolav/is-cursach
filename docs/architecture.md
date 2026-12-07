@@ -6,13 +6,20 @@
 |---|---|---|
 | Представление (REST API) | `controller`, `security` | приём HTTP-запросов, аутентификация, проверка роли (`@PreAuthorize`) |
 | Бизнес-логика | `service` | прецеденты UC-01 – UC-03: права участников, переходы состояний, планирование, транзакции |
-| Хранение | `repository`, `entity` | доступ к PostgreSQL: JPA-репозитории справочников и заявок, DAO с SQL-запросами и вызовами функций/процедур PL/pgSQL |
+| Хранение | `repository`, `entity` | доступ к PostgreSQL: JPA-сущности и репозитории Spring Data; простые операции — производные методы (`findBy…`, `save`), сложные выборки и вызовы функций/процедур PL/pgSQL — нативные `@Query` |
 | База данных | `db/migration` | таблицы, триггеры, функции и процедуры этапа 2 (Flyway, V1–V5) |
 
 Правила BR-01 – BR-13 проверяются в БД: триггерами при изменении данных и функциями/процедурами
 `check_trip_plan`, `approve_trip`, `admit_discharge`, `accept_delivery`, `resolve_deviation`,
 `complete_trip`, `available_trucks`. Уровень хранения вызывает их, а не заменяет собственной реализацией.
-Каждая из них вызывается ровно в одном месте — в DAO (см. таблицу ниже).
+Каждая из них вызывается ровно в одном месте — в методе репозитория с `@Query(nativeQuery = true)`
+(см. таблицу ниже), например:
+
+```java
+@Modifying
+@Query(value = "CALL approve_trip(:tripId)", nativeQuery = true)
+void approveTrip(int tripId);
+```
 
 ## Диаграмма классов
 
@@ -60,7 +67,7 @@ classDiagram
     }
     class SecurityConfig {
         +filterChain(HttpSecurity)
-        +userDetailsService(UserDao)
+        +userDetailsService(AppUserRepository)
     }
     class CurrentUser {
         <<record>>
@@ -109,48 +116,43 @@ classDiagram
     }
 
     %% ---------- хранение ----------
-    class TripDao {
-        +checkTripPlan(tripId)
-        +approveTrip(tripId)
-        +admitDischarge(deliveryId)
-        +acceptDelivery(deliveryId, volume)
-        +completeTrip(tripId, residualAction)
-        +findTrip / findDelivery / findStops / findLoads ...
-        +setStatus / startTrip / cancelTrip / markArrival ...
+    class JpaRepository~T, ID~ {
+        <<interface Spring Data>>
+        +findById(id) / findAll() / save(T) / deleteById(id)
     }
-    class DeviationDao {
-        +resolveDeviation(id, decision, volume)
-        +findAll / findById / insert / setResult / close
+    class TripRepository {
+        <<interface>>
+        +checkTripPlan(tripId) check_trip_plan
+        +approveTrip(tripId) approve_trip
+        +completeTrip(tripId, residual) complete_trip
+        +findTrips / findDetails / setStatus / markStarted ...
     }
-    class PlannerDao {
-        +availableTrucks(from, to)
-        +findRequestLines / findCompartments / findLoadingRanges ...
-        +insertDraftTrip / insertStop / insertLoad / insertDelivery
+    class DeliveryRepository {
+        <<interface>>
+        +admitDischarge(id) admit_discharge
+        +acceptDelivery(id, volume) accept_delivery
+        +findWithTrip / findByStop / startDischarge / finishDischarge ...
     }
-    class RequestDao {
-        +findRequests / findRequestDetails / findLinesWithProgress / findDeliveries
+    class DeviationRepository {
+        <<interface>>
+        +resolveDeviation(id, decision, volume) resolve_deviation
+        +findAllWithTrip / countByTripIdAndStatus / setResult / close
     }
-    class TruckDao {
-        +availableTrucks(from, to)
+    class TruckRepository {
+        <<interface>>
+        +findAvailable(from, to) available_trucks
+        +findAvailableIds(from, to) available_trucks
         +findAllWithParameters()
     }
-    class UserDao {
-        +findByLogin(login)
-        +findActiveDrivers / findAllWithRoles
-    }
-    class AuditDao {
-        +setSessionUser(userId)
-        +findHistory(entityType, id)
-    }
-    class JpaRepositories {
+    class OtherRepositories {
         <<interface>>
-        FuelRequestRepository, RequestLineRepository, TankRepository,
-        TruckRepository, TruckParametersRepository, StationRepository, ...
+        TripStop, CompartmentLoad, FuelRequest, RequestLine, Tank,
+        DepotProduct, AppUser, OperationLog, Compartment, Station, ...
     }
     class Entities {
         <<entity>>
-        FuelRequest, RequestLine, Tank, Station, Depot, Product,
-        Truck, TruckParameters, Compartment, CompartmentFillRule, ...
+        Trip, TripStop, CompartmentLoad, Delivery, Deviation, OperationLog,
+        FuelRequest, RequestLine, Tank, Station, Depot, Product, Truck, ...
     }
 
     %% ---------- база данных ----------
@@ -175,55 +177,64 @@ classDiagram
     TripController --> TripService
     TripController --> PlannerService
     DeviationController --> DeviationService
-    TankController --> JpaRepositories
+    TankController --> OtherRepositories
     CrudController <|-- ReferenceControllers
-    ReferenceControllers --> JpaRepositories
-    ReferenceControllers --> TruckDao
-    ReferenceControllers --> UserDao
-    SecurityConfig --> UserDao
+    ReferenceControllers --> OtherRepositories
+    ReferenceControllers --> TruckRepository
+    SecurityConfig --> OtherRepositories
     SecurityConfig ..> CurrentUser
 
-    RequestService --> JpaRepositories
-    RequestService --> RequestDao
+    RequestService --> OtherRepositories
+    RequestService --> DeliveryRepository
     RequestService --> AuditService
-    PlannerService --> PlannerDao
-    PlannerService --> TripDao
+    PlannerService --> TripRepository
+    PlannerService --> TruckRepository
+    PlannerService --> OtherRepositories
     PlannerService --> AuditService
-    TripService --> TripDao
+    TripService --> TripRepository
+    TripService --> DeliveryRepository
+    TripService --> DeviationRepository
+    TripService --> OtherRepositories
     TripService --> AuditService
-    DeviationService --> DeviationDao
+    DeviationService --> DeviationRepository
+    DeviationService --> DeliveryRepository
     DeviationService --> TripService
     DeviationService --> AuditService
-    AuditService --> AuditDao
+    AuditService --> OtherRepositories
     RequestService ..> BusinessException
     TripService ..> BusinessException
     DeviationService ..> BusinessException
     PlannerService ..> BusinessException
 
-    JpaRepositories --> Entities
-    TripDao --> PlPgSql
-    DeviationDao --> PlPgSql
-    PlannerDao --> PlPgSql
-    TruckDao --> PlPgSql
+    JpaRepository <|-- TripRepository
+    JpaRepository <|-- DeliveryRepository
+    JpaRepository <|-- DeviationRepository
+    JpaRepository <|-- TruckRepository
+    JpaRepository <|-- OtherRepositories
+    JpaRepository ..> Entities
+    TripRepository --> PlPgSql
+    DeliveryRepository --> PlPgSql
+    DeviationRepository --> PlPgSql
+    TruckRepository --> PlPgSql
     PlPgSql ..> Triggers
 ```
 
 ## Где вызываются функции и процедуры этапа 2
 
-| Функция / процедура | Метод уровня хранения | Бизнес-операция |
+| Функция / процедура | Метод репозитория | Бизнес-операция |
 |---|---|---|
-| `available_trucks` | `PlannerDao.availableTrucks`, `TruckDao.availableTrucks` | подбор бензовоза при планировании (FR-09, FR-16) |
-| `check_trip_plan` | `TripDao.checkTripPlan` | проверка кандидата плана (FR-12, FR-13), выезд после загрузки, движение после слива |
+| `available_trucks` | `TruckRepository.findAvailableIds`, `TruckRepository.findAvailable` | подбор бензовоза при планировании (FR-09, FR-16) |
+| `check_trip_plan` | `TripRepository.checkTripPlan` | проверка кандидата плана (FR-12, FR-13), выезд после загрузки, движение после слива |
 | `fill_allowed` | вызывается внутри `check_trip_plan` | допустимые объёмы в отсеке (BR-05, BR-06) |
-| `approve_trip` | `TripDao.approveTrip` | утверждение плана (FR-15) |
-| `admit_discharge` | `TripDao.admitDischarge` | допуск к сливу (FR-22) |
-| `accept_delivery` | `TripDao.acceptDelivery` | приёмка топлива (FR-29, FR-30) |
-| `resolve_deviation` | `DeviationDao.resolveDeviation` | пересчёт и решение по отклонению (FR-27, FR-28) |
-| `complete_trip` | `TripDao.completeTrip` | завершение рейса (FR-31) |
+| `approve_trip` | `TripRepository.approveTrip` | утверждение плана (FR-15) |
+| `admit_discharge` | `DeliveryRepository.admitDischarge` | допуск к сливу (FR-22) |
+| `accept_delivery` | `DeliveryRepository.acceptDelivery` | приёмка топлива (FR-29, FR-30) |
+| `resolve_deviation` | `DeviationRepository.resolveDeviation` | пересчёт и решение по отклонению (FR-27, FR-28) |
+| `complete_trip` | `TripRepository.completeTrip` | завершение рейса (FR-31) |
 
 Триггеры срабатывают сами при изменении таблиц: `check_trip` (пересечение рейсов, FR-16),
 `check_compartment_load` и `check_delivery` (продукты, вместимость, BR-13), `update_load_rest` (остаток в отсеке,
-FR-25), `log_change` (журнал операций, FR-32; автора задаёт `AuditDao.setSessionUser`).
+FR-25), `log_change` (журнал операций, FR-32; автора задаёт `OperationLogRepository.setSessionUser`).
 
 ## Транзакции
 

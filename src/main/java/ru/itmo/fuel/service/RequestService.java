@@ -6,8 +6,8 @@ import org.springframework.transaction.annotation.Transactional;
 import ru.itmo.fuel.entity.FuelRequest;
 import ru.itmo.fuel.entity.RequestLine;
 import ru.itmo.fuel.entity.Tank;
+import ru.itmo.fuel.repository.DeliveryRepository;
 import ru.itmo.fuel.repository.FuelRequestRepository;
-import ru.itmo.fuel.repository.RequestDao;
 import ru.itmo.fuel.repository.RequestLineRepository;
 import ru.itmo.fuel.repository.TankRepository;
 import ru.itmo.fuel.security.CurrentUser;
@@ -25,8 +25,8 @@ public class RequestService {
     private final FuelRequestRepository requests;
     private final RequestLineRepository lines;
     private final TankRepository tanks;
+    private final DeliveryRepository deliveries;
     private final AuditService audit;
-    private final RequestDao dao;
 
     public record LineDto(Integer tankId, BigDecimal minVolume, BigDecimal maxVolume, BigDecimal preferredVolume,
                           OffsetDateTime windowStart, OffsetDateTime windowEnd, Boolean needsPump) {
@@ -41,7 +41,7 @@ public class RequestService {
         if (user.is(CurrentUser.DEPOT_OPERATOR) || user.is(CurrentUser.DRIVER)) {
             throw BusinessException.forbidden();
         }
-        return dao.findRequests(stationId, status);
+        return requests.findWithTotals(stationId, status);
     }
 
     /** Карточка заявки: состояние, строки со степенью исполнения (FR-30), история (FR-32). */
@@ -50,9 +50,9 @@ public class RequestService {
         if (user.is(CurrentUser.STATION_OPERATOR) && !r.getStationId().equals(user.stationId())) {
             throw BusinessException.forbidden();
         }
-        Map<String, Object> result = new LinkedHashMap<>(dao.findRequestDetails(id));
-        result.put("lines", dao.findLinesWithProgress(id));
-        result.put("deliveries", dao.findDeliveries(id));
+        Map<String, Object> result = new LinkedHashMap<>(requests.findDetails(id));
+        result.put("lines", lines.findWithProgress(id));
+        result.put("deliveries", deliveries.findByRequest(id));
         result.put("history", audit.history("fuel_request", id));
         return result;
     }

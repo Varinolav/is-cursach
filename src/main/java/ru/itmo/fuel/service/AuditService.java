@@ -1,7 +1,7 @@
 package ru.itmo.fuel.service;
 
 import lombok.RequiredArgsConstructor;
-import ru.itmo.fuel.repository.AuditDao;
+import ru.itmo.fuel.repository.OperationLogRepository;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -15,14 +15,14 @@ import java.util.Map;
 @Service
 @RequiredArgsConstructor
 public class AuditService {
-    private final AuditDao dao;
+    private final OperationLogRepository log;
 
     /** Вызывается внутри транзакции: параметр действует до её конца. */
     public void setUser(Integer userId) {
-        dao.setSessionUser(userId);
+        log.setSessionUser(String.valueOf(userId));
     }
 
     public List<Map<String, Object>> history(String entityType, int entityId) {
-        return dao.findHistory(entityType, entityId);
+        return log.findHistory(entityType, entityId);
     }
 }

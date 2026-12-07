@@ -32,7 +32,7 @@ services:
       # часовой пояс сеанса JDBC: от него считаются даты тестовых данных («завтра 08:00»)
       JAVA_TOOL_OPTIONS: -Duser.timezone=Europe/Moscow
     ports:
-      - "8080:8080"
+      - "${APP_PORT:-8080}:8080"   # другой порт хоста: $env:APP_PORT=8081; docker compose up -d
     restart: unless-stopped
 
 volumes:

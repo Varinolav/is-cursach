@@ -1,8 +1,9 @@
 // Автоматическая проверка сценариев README (UC-01 – UC-03) через REST API на ЧИСТОЙ базе.
 // Запуск: приложение запущено на http://localhost:8080, затем: node scripts/check-scenarios.mjs
+// Другой адрес: переменная окружения API_URL (например, http://localhost:8081/api).
 let failures = 0;
 async function call(user, method, path, body) {
-  const res = await fetch('http://localhost:8080/api' + path, {
+  const res = await fetch((process.env.API_URL || 'http://localhost:8080/api') + path, {
     method,
     headers: { Authorization: 'Basic ' + Buffer.from(user + ':password').toString('base64'), 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
