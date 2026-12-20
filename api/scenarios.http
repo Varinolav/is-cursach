@@ -2,7 +2,7 @@
 
 # ======================== UC-01. Планирование поставки ========================
 
-### Оператор АЗС: создать и подать заявку
+### Оператор АЗС: создать заявку
 < {%
     const at = (h) => { const d = new Date(); d.setDate(d.getDate() + 2); d.setHours(h, 0, 0, 0); return d.toISOString(); };
     client.global.set("start", at(6));
@@ -21,16 +21,16 @@ Content-Type: application/json
 
 > {% client.global.set("requestId", response.body.id); %}
 
-###
-POST {{api}}/requests/{{requestId}}/submit
-Authorization: Basic station1 password
-
 ### Оператор АЗС: актуализировать объём резервуара
 PUT {{api}}/tanks/1/measurement
 Authorization: Basic station1 password
 Content-Type: application/json
 
 {"current_volume": 11000, "available_volume": 12750}
+
+### Оператор АЗС: подать заявку диспетчеру
+POST {{api}}/requests/{{requestId}}/submit
+Authorization: Basic station1 password
 
 ### Диспетчер: выбрать заявки для планирования
 GET {{api}}/requests?status=submitted

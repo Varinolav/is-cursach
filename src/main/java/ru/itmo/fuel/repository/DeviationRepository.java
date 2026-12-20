@@ -42,6 +42,8 @@ public interface DeviationRepository extends JpaRepository<Deviation, Integer> {
 
     long countByTripIdAndStatus(Integer tripId, String status);
 
+    boolean existsByDeliveryIdAndStatus(Integer deliveryId, String status);
+
     boolean existsByTripIdAndTypeAndStatusIn(Integer tripId, String type, List<String> statuses);
 
     @Modifying

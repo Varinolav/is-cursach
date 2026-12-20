@@ -59,12 +59,25 @@ public interface TripRepository extends JpaRepository<Trip, Integer> {
 
     @Query(value = """
             SELECT 'Резервуар ' || t.number || ' (' || st.name || '): доступно ' || t.available_volume
-                   || ' л, запланировано ' || d.planned_volume || ' л (BR-12)'
+                   || ' л, запланировано ' || sum(d.planned_volume) || ' л (BR-12)'
             FROM delivery d JOIN trip_stop s ON s.id = d.stop_id
             JOIN request_line rl ON rl.id = d.request_line_id JOIN tank t ON t.id = rl.tank_id
             JOIN station st ON st.id = t.station_id
-            WHERE s.trip_id = :tripId AND d.planned_volume > t.available_volume""", nativeQuery = true)
+            WHERE s.trip_id = :tripId AND d.status <> 'cancelled'
+            GROUP BY t.id, t.number, st.name, t.available_volume
+            HAVING sum(d.planned_volume) > t.available_volume""", nativeQuery = true)
     List<String> findTankOverflows(int tripId);
+
+    /** Продукты, которых на нефтебазе рейса уже не хватает для плановой загрузки. */
+    @Query(value = """
+            SELECT 'На нефтебазе недостаточно продукта ' || p.name || ': есть '
+                   || coalesce(dp.available_volume, 0) || ' л, в плане ' || sum(l.planned_volume) || ' л'
+            FROM compartment_load l JOIN trip t ON t.id = l.trip_id JOIN product p ON p.id = l.product_id
+            LEFT JOIN depot_product dp ON dp.depot_id = t.depot_id AND dp.product_id = l.product_id
+            WHERE l.trip_id = :tripId
+            GROUP BY p.id, p.name, dp.available_volume
+            HAVING sum(l.planned_volume) > coalesce(dp.available_volume, 0)""", nativeQuery = true)
+    List<String> findDepotShortages(int tripId);
 
     // ---------- изменения состояния ----------
 

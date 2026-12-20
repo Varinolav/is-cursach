@@ -43,7 +43,7 @@ public class DeviationController {
     }
 
     @PostMapping("/{id}/result")
-    @PreAuthorize("hasAnyRole('DISPATCHER', 'DEPOT_OPERATOR', 'DRIVER', 'STATION_OPERATOR')")
+    @PreAuthorize("hasAnyRole('DEPOT_OPERATOR', 'DRIVER', 'STATION_OPERATOR')")
     public void result(@AuthenticationPrincipal CurrentUser user, @PathVariable int id, @RequestBody ResultInput dto) {
         service.result(user, id, dto.result());
     }

@@ -44,7 +44,9 @@ public class TripService {
     /** Рейсы, доступные пользователю: диспетчер — все, остальные — только связанные с ними. */
     public List<TripSummaryDto> list(CurrentUser user) {
         boolean all = user.is(CurrentUser.DISPATCHER) || user.is(CurrentUser.ADMIN);
-        return trips.findSummaries(all, user.depotId(), user.id(), user.stationId());
+        List<TripSummaryDto> result = trips.findSummaries(all, user.depotId(), user.id(), user.stationId());
+        // участники получают рейс только после утверждения плана (UC-01, шаг 8)
+        return all ? result : result.stream().filter(t -> !"draft".equals(t.status())).toList();
     }
 
     /** Карточка рейса: план загрузки, остановки и поставки, отклонения, проверка плана, история (FR-32). */
@@ -71,8 +73,8 @@ public class TripService {
 
     /**
      * Утверждение плана (FR-15). Перед вызовом процедуры approve_trip повторно проверяется актуальность
-     * данных: машина доступна, заявки не отменены, объёмы помещаются в резервуары (альтернатива А3).
-     * Пересечение рейсов машины и водителя проверяет триггер trg_trip_check (FR-16).
+     * данных: машина доступна, заявки не отменены, объёмы помещаются в резервуары, продукт есть на нефтебазе
+     * (альтернатива А3). Пересечение рейсов машины и водителя проверяет триггер trg_trip_check (FR-16).
      */
     @Transactional
     public void approve(CurrentUser user, int id) {
@@ -81,6 +83,7 @@ public class TripService {
         List<String> problems = new ArrayList<>(trips.findUnavailableTruck(id));
         problems.addAll(trips.findUnplannableRequests(id));
         problems.addAll(trips.findTankOverflows(id));
+        problems.addAll(trips.findDepotShortages(id));
         if (!problems.isEmpty()) {
             throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "План устарел и не может быть утверждён", problems.stream().distinct().toList());
@@ -107,6 +110,7 @@ public class TripService {
     public void startLoading(CurrentUser user, int id) {
         audit.setUser(user.id());
         requireStatus(ownDepotTrip(user, id), "approved");
+        requireNoOpenDeviations(id);
         trips.setStatus(id, "loading");
     }
 
@@ -137,9 +141,7 @@ public class TripService {
         if (!missing.isEmpty()) {
             throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "Загрузка не завершена", missing);
         }
-        if (openDeviations(id) > 0) {
-            throw new BusinessException("По рейсу есть отклонение без решения диспетчера");
-        }
+        requireNoOpenDeviations(id);
         List<String> mismatches = loads.findMismatches(id);
         boolean accepted = deviations.existsByTripIdAndTypeAndStatusIn(id, "loading_mismatch",
                 List.of("decided", "closed"));
@@ -177,11 +179,15 @@ public class TripService {
     public void depart(CurrentUser user, int id) {
         audit.setUser(user.id());
         requireStatus(ownDriverTrip(user, id), "ready");
+        requireNoOpenDeviations(id);
         trips.markStarted(id);
         requests.markInProgressByTrip(id);
     }
 
-    /** Отметка прибытия на АЗС (FR-21). */
+    /**
+     * Отметка прибытия на очередную АЗС (FR-21): остановки проходятся по порядку плана — на предыдущих
+     * слив должен быть завершён, — а движение к АЗС допустимо по остаткам, массе и нагрузкам на оси.
+     */
     @Transactional
     public void arrive(CurrentUser user, int stopId) {
         audit.setUser(user.id());
@@ -189,6 +195,17 @@ public class TripService {
         requireRunning(ownDriverTrip(user, stop.getTripId()));
         if (stop.getActualArrival() != null) {
             throw new BusinessException("Прибытие на эту АЗС уже отмечено");
+        }
+        List<String> unfinished = stops.findUnfinishedPreviousStops(stopId);
+        if (!unfinished.isEmpty()) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Это не очередная АЗС рейса: на предыдущих остановках слив не завершён", unfinished);
+        }
+        List<String> violations = violations(stop.getTripId(),
+                code -> Set.of("BR-06", "BR-09", "BR-10").contains(code));
+        if (!violations.isEmpty()) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Дальнейшее движение недопустимо. Зарегистрируйте отклонение для решения диспетчера", violations);
         }
         stops.markArrival(stopId);
         deliveries.markArrived(stopId);
@@ -262,6 +279,9 @@ public class TripService {
         if (volume == null) {
             throw new BusinessException("Укажите принятый объём");
         }
+        if (deviations.existsByDeliveryIdAndStatus(deliveryId, "open")) {
+            throw new BusinessException("По поставке есть отклонение без решения диспетчера");
+        }
         deliveries.acceptDelivery(deliveryId, volume);
         if (volume.signum() > 0) {
             tanks.addAcceptedVolume(d.tank().getId(), volume);
@@ -307,6 +327,13 @@ public class TripService {
         return deviations.countByTripIdAndStatus(tripId, "open");
     }
 
+    /** Ожидание решения по отклонению блокирует дальнейший штатный переход рейса (UC-03, шаг 2). */
+    private void requireNoOpenDeviations(int tripId) {
+        if (openDeviations(tripId) > 0) {
+            throw new BusinessException("По рейсу есть отклонение без решения диспетчера");
+        }
+    }
+
     /** Возобновление приостановленного рейса, когда по нему не осталось открытых отклонений. */
     public void resumeIfNoOpenDeviations(int tripId) {
         if (openDeviations(tripId) == 0) {
@@ -336,7 +363,7 @@ public class TripService {
         if (user.is(CurrentUser.DISPATCHER) || user.is(CurrentUser.ADMIN)) {
             return;
         }
-        if (!isParticipant(user, trip)) {
+        if ("draft".equals(trip.getStatus()) || !isParticipant(user, trip)) {
             throw BusinessException.forbidden();
         }
     }

@@ -8,10 +8,12 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import ru.itmo.fuel.config.ApiExceptionHandler;
 import ru.itmo.fuel.dto.*;
+import ru.itmo.fuel.entity.Delivery;
 import ru.itmo.fuel.entity.Deviation;
 import ru.itmo.fuel.entity.Trip;
 import ru.itmo.fuel.repository.DeliveryRepository;
 import ru.itmo.fuel.repository.DeviationRepository;
+import ru.itmo.fuel.repository.FuelRequestRepository;
 import ru.itmo.fuel.security.CurrentUser;
 
 import java.util.List;
@@ -29,6 +31,7 @@ public class DeviationService {
 
     private final DeviationRepository deviations;
     private final DeliveryRepository deliveries;
+    private final FuelRequestRepository requests;
     private final AuditService audit;
     private final TripService trips;
     private final PlatformTransactionManager transactionManager;
@@ -104,16 +107,20 @@ public class DeviationService {
         Deviation deviation = load(id);
         validate(deviation, dto);
         deviations.resolveDeviation(id, dto.decision(), dto.volume());
+        if (dto.decision().equals("cancel_delivery")) {
+            // без действующих поставок заявка не должна оставаться «в исполнении»
+            requests.refreshAfterCancelledDelivery(deviation.getDeliveryId());
+        }
         trips.resumeIfNoOpenDeviations(deviation.getTripId());
     }
 
-    /** Участник фиксирует результат выполнения решения. */
+    /** Участник поставки (оператор нефтебазы, водитель, оператор АЗС) фиксирует результат выполнения решения. */
     @Transactional
     public void result(CurrentUser user, int id, String text) {
         audit.setUser(user.id());
         Deviation deviation = load(id);
         Trip trip = trips.trip(deviation.getTripId());
-        if (!user.is(CurrentUser.DISPATCHER) && !trips.isParticipant(user, trip)) {
+        if (!trips.isParticipant(user, trip)) {
             throw BusinessException.forbidden();
         }
         if (!"decided".equals(deviation.getStatus())) {
@@ -125,7 +132,7 @@ public class DeviationService {
         deviations.setResult(id, text);
     }
 
-    /** Закрытие отклонения после проверки результата диспетчером. */
+    /** Закрытие отклонения после проверки диспетчером результата и исполнения решения. */
     @Transactional
     public void close(CurrentUser user, int id) {
         audit.setUser(user.id());
@@ -135,6 +142,16 @@ public class DeviationService {
         }
         if (deviation.getResult() == null) {
             throw new BusinessException("Участник ещё не зарегистрировал результат выполнения решения");
+        }
+        if ("partial_discharge".equals(deviation.getDecision())) {
+            Delivery d = deliveries.findById(deviation.getDeliveryId()).orElseThrow();
+            if (d.getDispensedVolume() == null) {
+                throw new BusinessException("Решение не исполнено: частичный слив по поставке не завершён");
+            }
+            if (d.getDispensedVolume().compareTo(d.getPlannedVolume()) > 0) {
+                throw new BusinessException("Решение нарушено: отпущено " + d.getDispensedVolume()
+                        + " л при согласованном частичном сливе " + d.getPlannedVolume() + " л");
+            }
         }
         deviations.close(id);
     }

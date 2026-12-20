@@ -42,4 +42,29 @@ public interface FuelRequestRepository extends JpaRepository<FuelRequest, Intege
               AND NOT EXISTS (SELECT 1 FROM delivery d JOIN request_line rl ON rl.id = d.request_line_id
                               WHERE rl.request_id = r.id AND d.status <> 'cancelled')""", nativeQuery = true)
     void returnToSubmittedIfUnplanned(int requestId);
+
+    /**
+     * Пересчёт состояния заявки после отмены поставки по отклонению: если действующих поставок не осталось,
+     * заявка исполнена (принят минимум по всем строкам), частично исполнена или снова ожидает планирования.
+     */
+    @Modifying
+    @Query(value = """
+            UPDATE fuel_request r SET status = CAST(CASE
+                WHEN NOT EXISTS (
+                    SELECT 1 FROM request_line l
+                    WHERE l.request_id = r.id
+                      AND l.min_volume > (SELECT coalesce(sum(x.accepted_volume), 0) FROM delivery x
+                                          WHERE x.request_line_id = l.id AND x.posted_at IS NOT NULL)) THEN 'done'
+                WHEN EXISTS (
+                    SELECT 1 FROM delivery x JOIN request_line l ON l.id = x.request_line_id
+                    WHERE l.request_id = r.id AND x.posted_at IS NOT NULL) THEN 'partially_done'
+                ELSE 'submitted' END AS request_status)
+            WHERE r.id = (SELECT rl.request_id FROM delivery d JOIN request_line rl ON rl.id = d.request_line_id
+                          WHERE d.id = :deliveryId)
+              AND r.status IN ('planned', 'in_progress')
+              AND NOT EXISTS (SELECT 1 FROM delivery x JOIN request_line l ON l.id = x.request_line_id
+                              WHERE l.request_id = r.id
+                                AND x.status IN ('planned', 'arrived', 'admitted', 'discharging', 'measured'))""",
+            nativeQuery = true)
+    void refreshAfterCancelledDelivery(int deliveryId);
 }

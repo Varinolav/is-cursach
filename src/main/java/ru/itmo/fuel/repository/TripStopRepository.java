@@ -20,6 +20,17 @@ public interface TripStopRepository extends JpaRepository<TripStop, Integer> {
 
     boolean existsByTripIdAndStationId(Integer tripId, Integer stationId);
 
+    /** Предыдущие остановки рейса, на которых слив ещё не завершён (поставки до замера). */
+    @Query(value = """
+            SELECT prev.seq_no || '. ' || st.name
+            FROM trip_stop cur JOIN trip_stop prev ON prev.trip_id = cur.trip_id AND prev.seq_no < cur.seq_no
+            JOIN station st ON st.id = prev.station_id
+            WHERE cur.id = :stopId
+              AND EXISTS (SELECT 1 FROM delivery d WHERE d.stop_id = prev.id
+                          AND d.status IN ('planned', 'arrived', 'admitted', 'discharging'))
+            ORDER BY prev.seq_no""", nativeQuery = true)
+    List<String> findUnfinishedPreviousStops(int stopId);
+
     @Modifying
     @Query(value = "UPDATE trip_stop SET actual_arrival = now() WHERE id = :stopId", nativeQuery = true)
     void markArrival(int stopId);
