@@ -42,9 +42,9 @@ public class TripService {
     // ---------- просмотр ----------
 
     /** Рейсы, доступные пользователю: диспетчер — все, остальные — только связанные с ними. */
-    public List<TripSummaryDto> list(CurrentUser user) {
+    public List<TripSummaryDto> list(CurrentUser user, boolean activeOnly) {
         boolean all = user.is(CurrentUser.DISPATCHER) || user.is(CurrentUser.ADMIN);
-        List<TripSummaryDto> result = trips.findSummaries(all, user.depotId(), user.id(), user.stationId());
+        List<TripSummaryDto> result = trips.findSummaries(all, user.depotId(), user.id(), user.stationId(), activeOnly);
         // участники получают рейс только после утверждения плана (UC-01, шаг 8)
         return all ? result : result.stream().filter(t -> !"draft".equals(t.status())).toList();
     }

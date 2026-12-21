@@ -1,5 +1,10 @@
 server:
   port: ${PORT:8080}
+  # списки заявок и рейсов на больших данных занимают мегабайты, сжатие уменьшает их в разы
+  compression:
+    enabled: true
+    mime-types: application/json,text/html,text/css,text/javascript,application/javascript,image/svg+xml
+    min-response-size: 2KB
 
 spring:
   datasource:

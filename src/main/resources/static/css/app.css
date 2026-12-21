@@ -817,7 +817,8 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; }
 
 .track { grid-area: track; display: flex; min-width: 0; }
 .track > div { position: relative; flex: 1 1 0; min-width: 0; padding-right: 8px; font-size: 13px; }
-.track > div:last-child { flex: 0 1 auto; min-width: 72px; padding-right: 0; }
+.track > div:last-child { flex: 0 1 auto; min-width: 72px; max-width: 120px; padding-right: 0; }
+.track > .depot { min-width: 92px; }
 .track > .gap { flex: 0 0 48px; color: var(--text-3); }
 .track-dot { display: block; position: relative; z-index: 1; margin-bottom: 8px; }
 .track .gap .track-dot { visibility: hidden; }

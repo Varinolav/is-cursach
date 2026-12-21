@@ -1,5 +1,6 @@
 // «Сегодня» — доска диспетчера: что ждёт решения, где рейсы и что в цистернах, ближайшие прибытия на АЗС.
-// Подробности рейсов дочитываются порциями, поэтому доска работает и при сотнях активных рейсов.
+// Страница появляется сразу после сводки, подробности рейсов дочитываются порциями:
+// доска работает и при сотнях активных рейсов.
 
 import {
   h, get, navigate, limited, pressable, L, n, time, day, dt, duration, plural, shortName,
@@ -7,7 +8,6 @@ import {
 } from '../core.js';
 import { productLabel, tripTrack, tanker, compartmentsOf } from '../viz.js';
 
-const ACTIVE = ['approved', 'loading', 'ready', 'in_progress', 'suspended'];
 const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 const DAYS = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
 
@@ -18,11 +18,10 @@ const NOT_POURED = ['planned', 'arrived', 'admitted', 'discharging', 'measured']
 
 export async function todayPage() {
   const [trips, submitted, deviations, compartments] = await Promise.all([
-    get('/trips'), get('/requests?status=submitted'), get('/deviations'), get('/compartments'),
+    get('/trips?active=true'), get('/requests?status=submitted'), get('/deviations'), get('/compartments'),
   ]);
   const now = new Date();
-  const active = trips.filter(t => ACTIVE.includes(t.status))
-    .sort((a, b) => new Date(a.planned_start) - new Date(b.planned_start));
+  const active = trips.sort((a, b) => new Date(a.planned_start) - new Date(b.planned_start));
   const open = deviations.filter(d => d.status === 'open')
     .sort((a, b) => new Date(a.registered_at) - new Date(b.registered_at));
   const count = (...s) => active.filter(t => s.includes(t.status)).length;
@@ -40,7 +39,7 @@ export async function todayPage() {
   const board = [...active].sort((a, b) => rank(a) - rank(b));
 
   const list = h('ul.board');
-  const foot = h('div.board-foot');
+  const foot = h('div.board-foot', h('span.muted', 'Загружаем рейсы'));
   let shown = 0;
   const showMore = async () => {
     const part = board.slice(shown, shown + ON_BOARD);
@@ -55,20 +54,34 @@ export async function todayPage() {
     }, `Показать ещё ${Math.min(ON_BOARD, left)} из ${left}`));
   };
 
-  const [arrivals] = await Promise.all([
-    Promise.all(active.slice(0, PROBE).map(details)).then(all => all
-      .flatMap(t => t.stops.filter(s => !s.actual_arrival).map(s => ({ t, s, at: new Date(s.planned_arrival) })))
-      .sort((a, b) => a.at - b.at)),
-    showMore(),
-  ]);
-  const late = arrivals.filter(a => a.at < now);
-  const next = arrivals.filter(a => a.at >= now);
-
   const metric = (cls, href, label, value, note) => h(`a.metric${cls}`, { href },
     h('div.label', label), h('div.value', n(value)), h('div.note', note));
 
   const feed = (items, render) => h('ul.feed', items.slice(0, IN_FEED).map(render),
     items.length > IN_FEED ? h('li.muted', h('span'), `и ещё ${items.length - IN_FEED}`) : null);
+
+  const arrivalsBox = h('div', h('div.panel-empty', 'Загружаем прибытия'));
+  const showArrivals = async () => {
+    const all = await Promise.all(active.slice(0, PROBE).map(details));
+    const arrivals = all
+      .flatMap(t => t.stops.filter(s => !s.actual_arrival).map(s => ({ t, s, at: new Date(s.planned_arrival) })))
+      .sort((a, b) => a.at - b.at);
+    const late = arrivals.filter(a => a.at < now);
+    const next = arrivals.filter(a => a.at >= now);
+    arrivalsBox.replaceChildren(...[
+      late.length ? h('div.feed-label.late', `Просрочены: ${late.length}`) : null,
+      late.length ? feed(late, a => arrivalRow(a, now)) : null,
+      late.length && next.length ? h('div.feed-label', 'Ближайшие') : null,
+      next.length ? feed(next, a => arrivalRow(a, now)) : null,
+      arrivals.length ? null : h('div.panel-empty', 'Прибытий не запланировано'),
+    ].filter(Boolean));
+  };
+
+  // сначала рейсы на доске, затем прибытия; страница их не ждёт
+  if (active.length) {
+    showMore().catch(() => foot.replaceChildren(h('span.late', 'Не удалось загрузить рейсы, обновите страницу')));
+  }
+  showArrivals().catch(() => arrivalsBox.replaceChildren(h('div.panel-empty', 'Не удалось загрузить прибытия, обновите страницу')));
 
   return [
     h('div.page-head', h('div',
@@ -88,9 +101,7 @@ export async function todayPage() {
 
     h('div.grid.two',
       panel('Прибытия на АЗС', active.length > PROBE ? `по ${PROBE} ближайшим рейсам` : null,
-        late.length ? [h('div.feed-label.late', `Просрочены: ${late.length}`), feed(late, a => arrivalRow(a, now))] : null,
-        next.length ? [late.length ? h('div.feed-label', 'Ближайшие') : null, feed(next, a => arrivalRow(a, now))] : null,
-        arrivals.length ? null : h('div.panel-empty', 'Прибытий не запланировано')),
+        arrivalsBox),
       panel('Отклонения без решения', null, open.length ? feed(open, d => pressableItem(`#/deviations/${d.id}`,
         h('div', h('div.when', time(d.registered_at)), h('div.day', day(d.registered_at))),
         h('div', { style: { minWidth: 0 } }, h('div.strong', DEVIATION_TYPE[d.type] || d.type),

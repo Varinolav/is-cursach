@@ -20,8 +20,9 @@ public class TripController {
     private final PlannerService planner;
 
     @GetMapping("/trips")
-    public List<TripSummaryDto> list(@AuthenticationPrincipal CurrentUser user) {
-        return trips.list(user);
+    public List<TripSummaryDto> list(@AuthenticationPrincipal CurrentUser user,
+                                     @RequestParam(defaultValue = "false") boolean active) {
+        return trips.list(user, active);
     }
 
     @GetMapping("/trips/{id}")

@@ -83,18 +83,10 @@ java -jar build\libs\app.jar
 Приложение работает с БД этапа 2, уже созданной в схеме пользователя (`sXXXXXX` в базе `studs`);
 в базе ничего не создаёт и не меняет.
 
-```bash
-scp -P 2222 build/libs/app.jar sXXXXXX@helios.cs.ifmo.ru:~/fuel-app.jar
-ssh -p 2222 sXXXXXX@helios.cs.ifmo.ru
-PORT=24781 DB_URL="jdbc:postgresql://pg:5432/studs?currentSchema=sXXXXXX&stringtype=unspecified" \
-DB_USER=sXXXXXX DB_PASSWORD="$(grep -m1 sXXXXXX ~/.pgpass | cut -d: -f5)" \
-nohup java -Xmx512m -Duser.timezone=Europe/Moscow -jar ~/fuel-app.jar > ~/fuel-app.log 2>&1 & echo $! > ~/fuel-app.pid
-```
+Приложением на сервере управляет скрипт [`deploy/fuel-app.sh`](deploy/fuel-app.sh); запуск, проброс порта
+и обновление по шагам — в [`docs/helios.md`](docs/helios.md). Прохождение прецедентов в интерфейсе —
+в [`docs/guide.md`](docs/guide.md).
 
-* `-Xmx512m` обязателен: без него JVM на helios пытается зарезервировать ~30 ГБ и не стартует.
-* Остановить: `kill $(cat ~/fuel-app.pid)`, лог — `~/fuel-app.log`.
-* Доступ с локальной машины — через туннель `ssh -p 2222 -L 24781:localhost:24781 sXXXXXX@helios.cs.ifmo.ru`,
-  затем http://localhost:24781/api.
 * Данные на helios — свои (не тестовые из `db/05_data.sql`), поэтому сценарии раздела 3 рассчитаны на
   локальный стенд с чистой базой.
 

@@ -28,7 +28,7 @@ public interface TripRepository extends JpaRepository<Trip, Integer> {
 
     // ---------- чтение ----------
 
-    /** Рейсы: все (allTrips) или связанные с нефтебазой, водителем или АЗС пользователя. */
+    /** Рейсы: все (allTrips) или связанные с нефтебазой, водителем или АЗС пользователя; activeOnly — без черновиков, завершённых и отменённых. */
     @Query("""
             SELECT new ru.itmo.fuel.dto.TripSummaryDto(t.id, t.status, t.plannedStart, t.plannedEnd,
                    t.actualStart, t.actualEnd, t.residualAction, tk.regNumber, u.fullName, d.name,
@@ -37,10 +37,12 @@ public interface TripRepository extends JpaRepository<Trip, Integer> {
                    (SELECT count(dv) FROM Deviation dv WHERE dv.tripId = t.id AND dv.status <> 'closed'))
             FROM Trip t JOIN Truck tk ON tk.id = t.truckId JOIN AppUser u ON u.id = t.driverId
             JOIN Depot d ON d.id = t.depotId
-            WHERE :allTrips = true OR t.depotId = :depotId OR t.driverId = :driverId
-               OR EXISTS (SELECT 1 FROM TripStop ts WHERE ts.tripId = t.id AND ts.stationId = :stationId)
+            WHERE (:allTrips = true OR t.depotId = :depotId OR t.driverId = :driverId
+               OR EXISTS (SELECT 1 FROM TripStop ts WHERE ts.tripId = t.id AND ts.stationId = :stationId))
+              AND (:activeOnly = false OR t.status IN ('approved', 'loading', 'ready', 'in_progress', 'suspended'))
             ORDER BY t.plannedStart DESC, t.id DESC""")
-    List<TripSummaryDto> findSummaries(boolean allTrips, Integer depotId, Integer driverId, Integer stationId);
+    List<TripSummaryDto> findSummaries(boolean allTrips, Integer depotId, Integer driverId, Integer stationId,
+                                       boolean activeOnly);
 
     // ---------- актуальность плана перед утверждением ----------
 
