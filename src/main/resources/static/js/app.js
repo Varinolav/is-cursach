@@ -1,7 +1,6 @@
 // Вход, оболочка с навигацией по роли и маршрутизация по hash.
 
 import { h, icon, api, session, basicToken, setUnauthorizedHandler, ROLE, field, input, errorCallout, svgNode, resetLists } from './core.js';
-import { truckDiagram } from './viz.js';
 import { todayPage } from './views/today.js';
 import { requestsPage, requestPage, requestFormPage } from './views/requests.js';
 import { tripsPage, tripPage, planPage } from './views/trips.js';
@@ -68,14 +67,6 @@ const DEMO = [
   ['admin', 'Администратор'],
 ];
 
-// пример загрузки для схемы на экране входа
-const SCENE = [
-  { number: 1, capacity: 7000, product: 'АИ-95', fill: 6400 },
-  { number: 2, capacity: 6000, product: 'АИ-92', fill: 5600 },
-  { number: 3, capacity: 5000, product: 'АИ-98', fill: 2900 },
-  { number: 4, capacity: 7000, product: 'ДТ', fill: 6200 },
-];
-
 function brandMark() {
   // уровень топлива в цистерне, вид с торца
   return svgNode('<svg class="brand-mark" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" rx="5" fill="#e0861a"/><circle cx="10" cy="10" r="5.6" fill="none" stroke="#1d1306" stroke-width="1.5"/><path d="M4.49 11A5.6 5.6 0 0 0 15.51 11Z" fill="#1d1306"/></svg>');
@@ -108,9 +99,9 @@ function renderLogin(message) {
   }, field('Логин', login), field('Пароль', password), errorBox, submit);
 
   root.replaceChildren(h('div.login',
-    h('div.login-form-side',
+    h('div.login-box',
       h('div.brand', brandMark(), h('div', 'Доставка нефтепродуктов')),
-      h('div.login-box',
+      h('div',
         h('h1', 'Вход в систему'),
         form,
         h('div.demo-accounts',
@@ -118,10 +109,7 @@ function renderLogin(message) {
           h('div.demo-list', DEMO.map(([l, r]) => h('button', {
             type: 'button',
             onclick: () => { login.value = l; password.value = 'password'; password.focus(); },
-          }, h('span', r), h('span.mono', l))))))),
-    h('div.login-scene',
-      h('p', 'Каждый литр от нефтебазы до резервуара АЗС'),
-      truckDiagram(SCENE))));
+          }, h('span', r), h('span.mono', l)))))))));
   login.focus();
 }
 

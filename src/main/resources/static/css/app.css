@@ -857,11 +857,9 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; }
 
 /* ---------- Вход ---------- */
 
-.login { display: grid; grid-template-columns: 440px minmax(0, 1fr); min-height: 100vh; background: var(--surface); }
-
-.login-form-side { display: flex; flex-direction: column; padding: 40px 48px; }
-.login-form-side .brand { padding: 0; margin: 0; }
-.login-box { margin: auto 0; padding: 40px 0; }
+.login { display: grid; place-items: center; min-height: 100vh; padding: 40px; background: var(--surface); }
+.login-box { width: 360px; }
+.login-box .brand { padding: 0; margin-bottom: 40px; }
 .login-box h1 { font-family: var(--display); font-size: 32px; line-height: 36px; font-weight: 500; margin-bottom: 24px; }
 
 .demo-accounts { margin-top: 32px; }
@@ -886,43 +884,6 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; }
 
 .demo-list button:hover { background: var(--surface-2); color: var(--text); }
 .demo-list .mono { font-size: 13px; }
-
-.login-scene {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 32px;
-  padding: 40px 56px 40px 88px;
-  background: #ecebe8;
-  overflow: hidden;
-}
-
-/* мерная рейка по краю сцены: деления как на метрштоке */
-.login-scene::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 32px;
-  background:
-    linear-gradient(to top, var(--text-2) 1px, transparent 1px) left bottom / 32px 80px repeat-y,
-    linear-gradient(to top, var(--text-3) 1px, transparent 1px) left bottom / 16px 16px repeat-y;
-  opacity: 0.56;
-}
-
-.login-scene p {
-  max-width: 640px;
-  text-wrap: balance;
-  font-family: var(--display);
-  font-size: clamp(28px, 3vw, 44px);
-  line-height: 1.12;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-}
-
-.login-scene .truck-svg { max-width: 1200px; margin: auto 0 0; }
 
 /* ---------- Окна ---------- */
 
@@ -1000,9 +961,6 @@ dialog.modal::backdrop { background: rgba(24, 25, 26, 0.32); }
 @media (max-width: 1180px) {
   .shell { grid-template-columns: 216px minmax(0, 1fr); }
   .main { padding-left: 24px; padding-right: 24px; }
-  .login { grid-template-columns: 400px minmax(0, 1fr); }
-  .login-form-side { padding: 32px 40px; }
-  .login-scene { padding-left: 64px; padding-right: 32px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
