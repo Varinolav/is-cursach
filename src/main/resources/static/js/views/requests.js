@@ -3,7 +3,7 @@
 import {
   h, icon, get, post, put, session, role, navigate, act, toast, confirmAction, errorCallout,
   L, n, dt, span, toLocalInput, fromLocalInput, dayAt, numOrNull,
-  REQUEST_STATUS, TRIP_STATUS, DELIVERY_STATUS, status, pageHead, panel, table, facts, history, segmented,
+  REQUEST_STATUS, TRIP_STATUS, DELIVERY_STATUS, status, pageHead, panel, table, facts, history, segmented, dataTable, clip,
   field, input, select, checkbox,
 } from '../core.js';
 import { productLabel, lineGauge } from '../viz.js';
@@ -30,14 +30,15 @@ export async function requestsPage({ query }) {
   const selectionBar = h('div.selection-bar', { hidden: true }, selCount, planBtn);
   const updateSelection = () => {
     selectionBar.hidden = selected.size === 0;
-    selCount.textContent = `Выбрано заявок: ${selected.size}`;
+    const max = all.filter(r => selected.has(r.id)).reduce((s, r) => s + Number(r.total_max || 0), 0);
+    selCount.textContent = `Выбрано заявок: ${selected.size}, до ${L(max)}`;
   };
 
   const columns = [
     dispatcher ? {
       cls: 'w-check',
       render: r => r.status === 'submitted' ? h('input', {
-        type: 'checkbox', 'aria-label': `Выбрать заявку ${r.id}`, style: { accentColor: 'var(--accent)' },
+        type: 'checkbox', checked: selected.has(r.id), 'aria-label': `Выбрать заявку ${r.id}`,
         onchange: e => {
           e.target.checked ? selected.add(r.id) : selected.delete(r.id);
           e.target.closest('tr').classList.toggle('selected', e.target.checked);
@@ -45,13 +46,13 @@ export async function requestsPage({ query }) {
         },
       }) : null,
     } : null,
-    { label: '№', render: r => h('span.id', r.id) },
-    station ? null : { label: 'АЗС', render: r => r.station_name },
-    { label: 'Статус', render: r => status(REQUEST_STATUS, r.status) },
-    { label: 'Строк', cls: 'r', render: r => h('span.num', r.line_count) },
-    { label: 'Объём', cls: 'r', render: r => h('span.num', `${n(r.total_min)} – ${L(r.total_max)}`) },
-    { label: 'Подана', render: r => h('span.num.secondary', dt(r.submitted_at)) },
-    { label: 'Комментарий', render: r => h('div.clip.secondary', r.comment || '') },
+    { label: '№', render: r => h('span.id', r.id), sort: r => r.id },
+    station ? null : { label: 'АЗС', render: r => r.station_name, sort: r => r.station_name },
+    { label: 'Статус', render: r => status(REQUEST_STATUS, r.status), sort: r => ORDER.indexOf(r.status) },
+    { label: 'Строк', cls: 'r', render: r => h('span.num', r.line_count), sort: r => Number(r.line_count) },
+    { label: 'Объём', cls: 'r', render: r => h('span.num', `${n(r.total_min)} – ${L(r.total_max)}`), sort: r => Number(r.total_max) },
+    { label: 'Подана', render: r => h('span.num.secondary', dt(r.submitted_at)), sort: r => (r.submitted_at ? Date.parse(r.submitted_at) : null) },
+    { label: 'Комментарий', render: r => clip(r.comment) },
   ].filter(Boolean);
 
   return [
@@ -61,13 +62,16 @@ export async function requestsPage({ query }) {
         : dispatcher ? 'Отметьте поданные заявки, чтобы спланировать по ним рейс' : 'Заявки АЗС на поставку топлива',
       actions: station ? [h('a.btn.primary', { href: '#/requests/new' }, icon('plus'), 'Новая заявка')] : [],
     }),
-    h('section.panel',
-      h('div.toolbar', segmented(options, current, v => navigate(v ? `#/requests?status=${v}` : '#/requests'))),
-      table(columns, rows, {
-        onRow: r => navigate(`#/requests/${r.id}`),
-        empty: current ? 'Заявок в этом состоянии нет' : 'Заявок пока нет',
-      }),
-      dispatcher ? selectionBar : null),
+    dataTable({
+      key: 'requests', filter: current, columns, rows,
+      toolbar: segmented(options, current, v => navigate(v ? `#/requests?status=${v}` : '#/requests')),
+      search: r => [r.id, r.station_name, r.comment].join(' '),
+      placeholder: station ? 'Номер, комментарий' : 'Номер, АЗС, комментарий',
+      onRow: r => navigate(`#/requests/${r.id}`),
+      rowClass: r => selected.has(r.id) ? 'selected' : '',
+      empty: current ? 'Заявок в этом состоянии нет' : 'Заявок пока нет',
+      foot: dispatcher ? selectionBar : null,
+    }),
   ];
 }
 
@@ -119,7 +123,7 @@ export async function requestPage({ params, rerender }) {
 
   const deliveryCols = [
     { label: 'Рейс', render: d => h('a.id', { href: `#/trips/${d.trip_id}` }, `№ ${d.trip_id}`) },
-    { label: 'Рейс в состоянии', render: d => status(TRIP_STATUS, d.trip_status) },
+    { label: 'Состояние рейса', render: d => status(TRIP_STATUS, d.trip_status) },
     { label: 'Резервуар', render: d => lineTank(r, d.request_line_id) },
     { label: 'План', cls: 'r', render: d => h('span.num', L(d.planned_volume)) },
     { label: 'Отпущено', cls: 'r', render: d => h('span.num', L(d.dispensed_volume)) },
@@ -132,16 +136,15 @@ export async function requestPage({ params, rerender }) {
       back: { href: '#/requests', label: 'Заявки' },
       title: `Заявка № ${r.id}`,
       badge: status(REQUEST_STATUS, r.status),
-      sub: [r.station_name, h('span.sep', '·'), `создана ${dt(r.created_at)}`],
+      sub: r.station_name,
       actions,
     }),
     h('div.grid.main-side',
       h('div.stack',
-        panel('Строки заявки', `${r.lines.length}`, table(lineCols, r.lines)),
+        panel('Строки заявки', null, table(lineCols, r.lines)),
         panel('Поставки по заявке', null, table(deliveryCols, r.deliveries, { empty: 'Заявка ещё не включена в рейс' }))),
-      h('div.stack',
+      h('div.stack.side',
         panel('Сведения', null, h('div.panel-body', facts([
-          ['АЗС', r.station_name],
           ['Создана', h('span.num', dt(r.created_at))],
           ['Подана', h('span.num', dt(r.submitted_at))],
           ['Комментарий', r.comment || '—'],
@@ -182,6 +185,8 @@ export async function requestFormPage({ params }) {
     label: `№ ${t.number} · ${productName[t.product_id] || ''} · примет ${L(t.available_volume)}`,
   }));
 
+  const half = el => { el.classList.add('half'); return el; };
+
   function addLine(data = {}) {
     const tank = select(tankOptions, data.tank_id ?? tanks[0]?.id);
     const min = input({ type: 'number', value: data.min_volume ?? '', min: 0 });
@@ -199,16 +204,16 @@ export async function requestFormPage({ params }) {
     showHint();
 
     const card = h('div.line-card',
-      h('div.line-card-head', h('span.line-no'),
+      h('div.line-card-head', h('span.line-no.strong'),
         h('button.btn.ghost.sm', { type: 'button', onclick: () => { rows.splice(rows.indexOf(row), 1); card.remove(); renumber(); } }, icon('trash'), 'Убрать')),
       h('div.line-grid',
         h('label.field.span-tank', h('span', 'Резервуар'), tank, hint),
-        field('Мин, л', min),
-        field('Макс, л', max),
+        field('Минимум, л', min),
+        field('Максимум, л', max),
         field('Желательно, л', pref),
-        field('Окно приёма с', from),
-        field('по', to)),
-      h('div', { style: { marginTop: '12px' } }, pump));
+        half(field('Приём с', from)),
+        half(field('Приём до', to))),
+      pump);
     const row = {
       card,
       collect: () => ({
@@ -273,9 +278,9 @@ export async function requestFormPage({ params }) {
     tanks.length ? null : errorCallout({ message: 'У вашей АЗС нет резервуаров: обратитесь к администратору' }),
     h('div.stack',
       panel('Строки', h('button.btn.sm', { type: 'button', onclick: () => addLine() }, icon('plus'), 'Добавить строку'),
-        h('div.panel-body', linesBox)),
+        linesBox),
       panel('Комментарий', null, h('div.panel-body', comment)),
       errorBox,
-      h('div.actions', { style: { justifyContent: 'flex-end' } }, h('a.btn.ghost', { href: back.href }, 'Отмена'), buttons)),
+      h('div.form-foot', h('a.btn.ghost', { href: back.href }, 'Отмена'), buttons)),
   ];
 }

@@ -4,6 +4,7 @@
 import {
   h, icon, get, post, put, del, role, navigate, toast, modal, confirmAction, errorCallout,
   L, n, kg, dec, numOrNull, ROLE, FILL_PURPOSE, pageHead, panel, table, field, input, select, checkbox,
+  dataTable, segmented, plural,
 } from '../core.js';
 import { productLabel, truckDiagram } from '../viz.js';
 
@@ -119,53 +120,68 @@ export function crudPanel({ title, meta, items, columns, fields, path, fixed, de
     table(columns, items, { onRow: admin ? open : null, empty }));
 }
 
+/** Справочник на весь экран: заголовок с кнопкой добавления и список с поиском. */
+function crudPage({ title, sub, addLabel, key, filter, toolbar, search, placeholder, items, columns, fields, path, deletable, rerender, editTitle, empty }) {
+  const open = item => recordDialog({
+    title: item ? editTitle(item) : addLabel,
+    fields: typeof fields === 'function' ? fields(item) : fields,
+    value: item || {}, path, id: item?.id, deletable, onDone: rerender,
+  });
+  const admin = role('admin');
+  return [
+    pageHead({
+      title, sub,
+      actions: admin ? [h('button.btn.primary', { type: 'button', onclick: () => open(null) }, icon('plus'), addLabel)] : [],
+    }),
+    dataTable({ key, filter, toolbar, search, placeholder, columns, rows: items, onRow: admin ? open : null, empty }),
+  ];
+}
+
 // ---------- АЗС ----------
 
 const coord = (a, b) => (a != null && b != null ? h('span.num.secondary', `${dec(a, 3)}; ${dec(b, 3)}`) : h('span.muted', '—'));
 
 export async function stationsPage({ rerender }) {
   const stations = await get('/stations');
-  return [
-    pageHead({ title: 'АЗС', sub: 'Автозаправочные станции, их адреса и время обслуживания бензовоза' }),
-    crudPanel({
-      title: 'Станции', items: stations, path: '/stations', rerender, addLabel: 'Новая АЗС',
-      editTitle: s => s.name,
-      columns: [
-        { label: 'Название', render: s => s.name },
-        { label: 'Адрес', render: s => h('span.secondary', s.address) },
-        { label: 'Координаты', render: s => coord(s.latitude, s.longitude) },
-        { label: 'Обслуживание', cls: 'r', render: s => h('span.num', `${n(s.service_minutes)} мин`) },
-      ],
-      fields: [
-        { key: 'name', label: 'Название' },
-        { key: 'address', label: 'Адрес' },
-        { key: 'latitude', label: 'Широта', type: 'number' },
-        { key: 'longitude', label: 'Долгота', type: 'number' },
-        { key: 'service_minutes', label: 'Время обслуживания, мин', type: 'number', hint: 'Сколько бензовоз стоит на АЗС при сливе' },
-      ],
-    }),
-  ];
+  return crudPage({
+    title: 'АЗС', sub: 'Автозаправочные станции, их адреса и время обслуживания бензовоза',
+    key: 'stations', search: s => [s.name, s.address].join(' '), placeholder: 'Название, адрес', empty: 'АЗС пока нет',
+    items: stations, path: '/stations', rerender, addLabel: 'Новая АЗС',
+    editTitle: s => s.name,
+    columns: [
+      { label: 'Название', render: s => s.name, sort: s => s.name },
+      { label: 'Адрес', render: s => h('span.secondary', s.address), sort: s => s.address },
+      { label: 'Координаты', render: s => coord(s.latitude, s.longitude) },
+      { label: 'Обслуживание', cls: 'r', render: s => h('span.num', `${n(s.service_minutes)} мин`), sort: s => Number(s.service_minutes) },
+    ],
+    fields: [
+      { key: 'name', label: 'Название' },
+      { key: 'address', label: 'Адрес' },
+      { key: 'latitude', label: 'Широта', type: 'number' },
+      { key: 'longitude', label: 'Долгота', type: 'number' },
+      { key: 'service_minutes', label: 'Время обслуживания, мин', type: 'number', hint: 'Сколько бензовоз стоит на АЗС при сливе' },
+    ],
+  });
 }
 
 // ---------- Продукты ----------
 
 export async function productsPage({ rerender }) {
   const products = await get('/products');
-  return [
-    pageHead({ title: 'Продукты', sub: 'Виды нефтепродуктов и их плотность для расчёта массы и нагрузки на оси' }),
-    crudPanel({
-      title: 'Нефтепродукты', items: products, path: '/products', rerender, addLabel: 'Новый продукт',
-      editTitle: p => p.name,
-      columns: [
-        { label: 'Название', render: p => productLabel(p.name, p.id) },
-        { label: 'Плотность', cls: 'r', render: p => h('span.num', `${dec(p.density, 3)} кг/л`) },
-      ],
-      fields: [
-        { key: 'name', label: 'Название' },
-        { key: 'density', label: 'Плотность, кг/л', type: 'number', placeholder: '0,750' },
-      ],
-    }),
-  ];
+  return crudPage({
+    title: 'Продукты', sub: 'Виды нефтепродуктов и их плотность для расчёта массы и нагрузки на оси',
+    key: 'products', search: p => p.name, placeholder: 'Название', empty: 'Продуктов пока нет',
+    items: products, path: '/products', rerender, addLabel: 'Новый продукт',
+    editTitle: p => p.name,
+    columns: [
+      { label: 'Название', render: p => productLabel(p.name, p.id) },
+      { label: 'Плотность', cls: 'r', render: p => h('span.num', `${dec(p.density, 3)} кг/л`) },
+    ],
+    fields: [
+      { key: 'name', label: 'Название' },
+      { key: 'density', label: 'Плотность, кг/л', type: 'number', placeholder: '0,750' },
+    ],
+  });
 }
 
 // ---------- Парк бензовозов ----------
@@ -180,8 +196,9 @@ const truckFields = [
 ];
 
 function truckFlags(t) {
-  return h('span', { style: { display: 'inline-flex', gap: '6px' } },
-    t.has_pump ? h('span.flag', 'насос') : null, t.has_meter ? h('span.flag', 'счётчик') : null);
+  return t.has_pump || t.has_meter
+    ? h('span.flags', t.has_pump ? h('span.flag', 'насос') : null, t.has_meter ? h('span.flag', 'счётчик') : null)
+    : h('span.muted', '—');
 }
 
 export async function fleetPage({ rerender }) {
@@ -199,14 +216,18 @@ export async function fleetPage({ rerender }) {
         }),
       }, icon('plus'), 'Новый бензовоз')] : [],
     }),
-    panel('Бензовозы', `${trucks.length}`, table([
-      { label: 'Госномер', render: t => h('span.mono', t.reg_number) },
-      { label: 'Состояние', render: t => h(`span.status.t-${t.available ? 'ok' : 'off'}`, t.available ? 'Доступен' : 'Выведен из работы') },
-      { label: 'Вместимость', cls: 'r', render: t => h('span.num', L(t.total_capacity)) },
-      { label: 'Масса без груза', cls: 'r', render: t => h('span.num', kg(t.curb_mass)) },
-      { label: 'Полная масса', cls: 'r', render: t => h('span.num', kg(t.max_gross_mass)) },
-      { label: 'Оборудование', render: truckFlags },
-    ], trucks, { onRow: t => navigate(`#/fleet/${t.id}`), empty: 'Бензовозов нет' })),
+    dataTable({
+      key: 'fleet', rows: trucks, search: t => t.reg_number, placeholder: 'Госномер',
+      columns: [
+        { label: 'Госномер', render: t => h('span.mono', t.reg_number), sort: t => t.reg_number },
+        { label: 'Состояние', render: t => h(`span.status.t-${t.available ? 'ok' : 'off'}`, t.available ? 'Доступен' : 'Выведен из работы'), sort: t => (t.available ? 0 : 1) },
+        { label: 'Вместимость', cls: 'r', render: t => h('span.num', L(t.total_capacity)), sort: t => Number(t.total_capacity) },
+        { label: 'Масса без груза', cls: 'r', render: t => h('span.num', kg(t.curb_mass)), sort: t => Number(t.curb_mass) },
+        { label: 'Полная масса', cls: 'r', render: t => h('span.num', kg(t.max_gross_mass)), sort: t => Number(t.max_gross_mass) },
+        { label: 'Оснащение', render: truckFlags },
+      ],
+      onRow: t => navigate(`#/fleet/${t.id}`), empty: 'Бензовозов нет',
+    }),
   ];
 }
 
@@ -246,11 +267,12 @@ export async function truckPage({ params, rerender }) {
       back: { href: '#/fleet', label: 'Парк бензовозов' },
       title: h('span.mono', t.reg_number),
       badge: h(`span.status.t-${t.available ? 'ok' : 'off'}`, t.available ? 'Доступен' : 'Выведен из работы'),
-      sub: [`вместимость ${L(t.total_capacity)}`, h('span.sep', '·'), `масса ${kg(t.curb_mass)}, полная до ${kg(t.max_gross_mass)}`, ' ', truckFlags(t)],
+      sub: [`Вместимость ${L(t.total_capacity)}`, h('span.sep', '·'), `масса ${kg(t.curb_mass)}, полная до ${kg(t.max_gross_mass)}`,
+        t.has_pump || t.has_meter ? [h('span.sep', '·'), [t.has_pump ? 'насос' : null, t.has_meter ? 'счётчик' : null].filter(Boolean).join(', ')] : null],
       actions,
     }),
     diagram,
-    h('div.stack', { style: { marginTop: '20px' } },
+    h('div.stack',
       crudPanel({
         title: 'Отсеки', items: myComps, path: '/compartments', fixed: { truck_id: id }, rerender, addLabel: 'Добавить отсек',
         editTitle: c => `Отсек № ${c.number}`,
@@ -258,7 +280,7 @@ export async function truckPage({ params, rerender }) {
           { label: '№', render: c => h('span.id', c.number) },
           { label: 'Вместимость', cls: 'r', render: c => h('span.num', L(c.capacity)) },
           { label: 'Продукты', render: c => (c.product_ids || []).map(p => pName[p]).join(', ') || h('span.muted', '—') },
-          { label: 'Нагрузка на оси', cls: 'wrap', render: c => h('span.secondary', (c.axle_loads || []).map(a => `${axleName[a.axle_group_id] || a.axle_group_id} ${n(a.load_share)}`).join(' · ') || '—') },
+          { label: 'Нагрузка на оси', cls: 'wrap', render: c => h('span.secondary', (c.axle_loads || []).map(a => `${axleName[a.axle_group_id] || a.axle_group_id} ${n(a.load_share * 100)} %`).join(' · ') || '—') },
         ],
         fields: [
           { key: 'number', label: 'Номер отсека', type: 'number' },
@@ -273,7 +295,7 @@ export async function truckPage({ params, rerender }) {
           },
         ],
       })),
-    h('div.grid.two', { style: { marginTop: '20px' } },
+    h('div.grid.two',
       crudPanel({
         title: 'Группы осей', items: myAxles, path: '/axle-groups', fixed: { truck_id: id }, rerender, addLabel: 'Добавить группу',
         editTitle: a => a.name,
@@ -312,12 +334,12 @@ function compLabel(ids, pName, total) {
   if (!ids.length) return 'Без продуктов';
   if (ids.length === total) return 'Любой продукт';
   const text = ids.map(p => pName[p]).join(', ');
-  return text.length > 14 ? `${ids.length} продукта` : text;
+  return text.length > 14 ? `${ids.length} ${plural(ids.length, 'продукт', 'продукта', 'продуктов')}` : text;
 }
 
 // ---------- Пользователи ----------
 
-export async function usersPage({ rerender }) {
+export async function usersPage({ query, rerender }) {
   const [users, roles, stations, depots] = await Promise.all([get('/users'), get('/roles'), get('/stations'), get('/depots')]);
   const stationName = Object.fromEntries(stations.map(s => [s.id, s.name]));
   const depotName = Object.fromEntries(depots.map(d => [d.id, d.name]));
@@ -334,19 +356,25 @@ export async function usersPage({ rerender }) {
     { key: 'active', label: 'Активен', type: 'checkbox', text: 'Учётная запись активна', default: true },
   ];
   const sorted = [...users].sort((a, b) => (a.role || '').localeCompare(b.role || '') || a.login.localeCompare(b.login));
-  return [
-    pageHead({ title: 'Пользователи', sub: 'Учётные записи и роли. Удаление не предусмотрено: отключите учётную запись' }),
-    crudPanel({
-      title: 'Учётные записи', items: sorted, path: '/users', rerender, addLabel: 'Новый пользователь', deletable: false,
-      editTitle: u => u.full_name,
-      columns: [
-        { label: 'ФИО', render: u => u.full_name },
-        { label: 'Логин', render: u => h('span.mono', u.login) },
-        { label: 'Роль', render: u => ROLE[u.role] || u.role },
-        { label: 'Привязка', render: u => stationName[u.station_id] || depotName[u.depot_id] || h('span.muted', '—') },
-        { label: 'Состояние', render: u => h(`span.status.t-${u.active ? 'ok' : 'off'}`, u.active ? 'Активна' : 'Отключена') },
-      ],
-      fields,
-    }),
-  ];
+  const present = Object.keys(ROLE).filter(r => users.some(u => u.role === r));
+  const current = present.includes(query.role) ? query.role : '';
+  const options = [{ value: '', label: 'Все', count: users.length }]
+    .concat(present.map(r => ({ value: r, label: ROLE[r], count: users.filter(u => u.role === r).length })));
+  const place = u => stationName[u.station_id] || depotName[u.depot_id];
+  return crudPage({
+    title: 'Пользователи', sub: 'Учётные записи и роли. Удаление не предусмотрено: отключите учётную запись',
+    key: 'users', filter: current, empty: 'Учётных записей нет',
+    toolbar: segmented(options, current, v => navigate(v ? `#/users?role=${v}` : '#/users')),
+    search: u => [u.full_name, u.login, ROLE[u.role], place(u)].join(' '), placeholder: 'ФИО, логин, АЗС',
+    items: current ? sorted.filter(u => u.role === current) : sorted, path: '/users', rerender, addLabel: 'Новый пользователь', deletable: false,
+    editTitle: u => u.full_name,
+    columns: [
+      { label: 'ФИО', render: u => u.full_name, sort: u => u.full_name },
+      { label: 'Логин', render: u => h('span.mono', u.login), sort: u => u.login },
+      { label: 'Роль', render: u => ROLE[u.role] || u.role, sort: u => ROLE[u.role] || u.role },
+      { label: 'Привязка', render: u => place(u) || h('span.muted', '—'), sort: place },
+      { label: 'Состояние', render: u => h(`span.status.t-${u.active ? 'ok' : 'off'}`, u.active ? 'Активна' : 'Отключена') },
+    ],
+    fields,
+  });
 }

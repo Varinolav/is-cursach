@@ -2,20 +2,22 @@
 
 import {
   h, icon, get, put, session, role, modal, toast,
-  L, n, dec, dt, numOrNull, pageHead, panel, table, field, input, facts,
+  L, n, dec, dt, numOrNull, pageHead, panel, table, field, input, facts, dataTable, segmented, navigate,
+  matcher, searchInput, portion,
 } from '../core.js';
 import { productLabel, productColor, tankGauge } from '../viz.js';
 import { recordDialog } from './catalog.js';
 
 // ---------- Резервуары ----------
 
-export async function tanksPage({ rerender }) {
+export async function tanksPage({ query, rerender }) {
   const [tanksAll, stations, products] = await Promise.all([get('/tanks'), get('/stations'), get('/products')]);
   const station = role('station_operator');
   const admin = role('admin');
   const pName = Object.fromEntries(products.map(p => [p.id, p.name]));
   const tanks = station ? tanksAll.filter(t => t.station_id === session.user.station_id) : tanksAll;
-  const shown = station ? stations.filter(s => s.id === session.user.station_id) : stations;
+  const byStation = Object.fromEntries(stations.map(s => [s.id, s]));
+  const stationName = t => byStation[t.station_id]?.name || 'АЗС не указана';
 
   const tankFields = [
     { key: 'station_id', label: 'АЗС', type: 'select', options: stations.map(s => ({ value: s.id, label: s.name })) },
@@ -25,16 +27,16 @@ export async function tanksPage({ rerender }) {
     { key: 'current_volume', label: 'Остаток, л', type: 'number' },
     { key: 'available_volume', label: 'Можно принять, л', type: 'number' },
   ];
-  const edit = (t, stationId) => recordDialog({
+  const edit = t => recordDialog({
     title: t ? `Резервуар № ${t.number}` : 'Новый резервуар',
-    fields: tankFields, value: t || { station_id: stationId }, path: '/tanks', id: t?.id, onDone: rerender,
+    fields: tankFields, value: t || {}, path: '/tanks', id: t?.id, onDone: rerender,
   });
 
   const columns = [
-    { label: '№', render: t => h('span.id', t.number) },
+    { label: 'Резервуар', render: t => h('span.id', `№ ${t.number}`) },
     { label: 'Продукт', render: t => productLabel(pName[t.product_id], t.product_id) },
     {
-      label: 'Уровень', render: t => h('div', { style: { minWidth: '240px' } },
+      label: 'Уровень', render: t => h('div', { style: { minWidth: '208px' } },
         tankGauge({ capacity: t.capacity, current: t.current_volume, available: t.available_volume, product: pName[t.product_id], productId: t.product_id }),
         h('div.gauge-legend', h('span', `остаток ${n(t.current_volume)}`), h('span', `примет ${n(t.available_volume)}`))),
     },
@@ -46,24 +48,37 @@ export async function tanksPage({ rerender }) {
     } : null,
   ].filter(Boolean);
 
-  const groups = shown.map(s => {
-    const list = tanks.filter(t => t.station_id === s.id).sort((a, b) => a.number - b.number);
-    if (!list.length && !admin) return null;
-    return panel(s.name,
-      admin ? h('button.btn.sm', { type: 'button', onclick: () => edit(null, s.id) }, icon('plus'), 'Добавить резервуар') : h('span.meta', s.address),
-      table(columns, list, { onRow: admin ? t => edit(t) : null, empty: 'Резервуаров нет' }));
-  }).filter(Boolean);
+  // резервуары одной АЗС идут подряд под её названием
+  const sorted = [...tanks].sort((a, b) => stationName(a).localeCompare(stationName(b), 'ru', { numeric: true })
+    || a.station_id - b.station_id || a.number - b.number);
+  const present = products.filter(p => tanks.some(t => t.product_id === p.id));
+  const current = present.some(p => String(p.id) === query.product) ? query.product : '';
+  const rows = current ? sorted.filter(t => String(t.product_id) === current) : sorted;
+  const options = [{ value: '', label: 'Все', count: tanks.length }]
+    .concat(present.map(p => ({ value: p.id, label: p.name, count: tanks.filter(t => t.product_id === p.id).length })));
 
   return [
     pageHead({
       title: 'Резервуары',
       sub: station ? 'Укажите остаток и сколько резервуар может принять: по этим данным планируется доставка' : 'Остатки и свободный объём резервуаров АЗС по последнему замеру',
+      actions: [
+        h('div.legend', { style: { margin: '8px 8px 0 0' } },
+          h('span', h('span.swatch', { style: { background: 'var(--text-3)' } }), 'остаток'),
+          h('span', h('span.swatch.free'), 'можно принять')),
+        admin ? h('button.btn.primary', { type: 'button', onclick: () => edit(null) }, icon('plus'), 'Новый резервуар') : null,
+      ],
     }),
-    h('div.legend', { style: { margin: '-8px 0 20px' } },
-      h('span', h('span.swatch', { style: { background: 'var(--text-3)' } }), 'остаток'),
-      h('span', h('span.swatch', { style: { background: 'repeating-linear-gradient(135deg, var(--accent-line) 0 2px, transparent 2px 5px)', boxShadow: 'inset 0 0 0 1px var(--line)' } }), 'можно принять'),
-      h('span.muted', 'деления шкалы — по 10 % вместимости')),
-    groups.length ? h('div.stack', groups) : h('div.empty-page', 'Резервуаров нет'),
+    dataTable({
+      key: 'tanks', filter: current, columns, rows,
+      toolbar: tanks.length > 10 && present.length > 1 ? segmented(options, current, v => navigate(v ? `#/tanks?product=${v}` : '#/tanks')) : null,
+      search: t => [stationName(t), byStation[t.station_id]?.address, pName[t.product_id]].join(' '),
+      placeholder: 'АЗС, адрес, продукт',
+      group: t => ({
+        key: t.station_id,
+        node: h('div.group-row', h('span.strong', stationName(t)), h('span.secondary', byStation[t.station_id]?.address)),
+      }),
+      onRow: admin ? t => edit(t) : null, empty: 'Резервуаров нет',
+    }),
   ];
 }
 
@@ -115,7 +130,7 @@ export async function depotsPage({ rerender }) {
     title: d ? d.name : 'Новая нефтебаза', fields, value: d || {}, path: '/depots', id: d?.id, onDone: rerender,
   });
 
-  const cards = ordered.map(d => {
+  const card = d => {
     const stock = [...d.stock].sort((a, b) => Number(b.available_volume) - Number(a.available_volume));
     return panel(d.name,
       admin ? h('button.btn.sm', { type: 'button', onclick: () => edit(d) }, icon('edit'), 'Изменить')
@@ -127,19 +142,31 @@ export async function depotsPage({ rerender }) {
       table([
         { label: 'Продукт', render: s => productLabel(pName[s.product_id], s.product_id) },
         {
-          label: 'Запас', render: s => h('div.gauge-bar', { style: { minWidth: '160px' } },
+          label: 'Запас', render: s => h('div.gauge-bar', { style: { minWidth: '96px' } },
             h('i', { style: { width: `${Math.min(100, Number(s.available_volume) / maxStock * 100)}%`, background: productColor(pName[s.product_id], s.product_id) } })),
         },
         { label: '', cls: 'r', render: s => h('span.num', L(s.available_volume)) },
       ], stock, { empty: 'Запасов нет' }));
-  });
+  };
+
+  // при большом числе нефтебаз — поиск и показ порциями
+  const find = matcher(ordered, d => [d.name, d.address].join(' '));
+  const box = h('div.page-list');
+  const draw = q => {
+    const found = find(q);
+    box.replaceChildren(...(found.length ? portion(found, card, 12, h('div.grid.cards')) : [h('div.empty-page', 'Нефтебаз не найдено')]));
+  };
+  draw('');
 
   return [
     pageHead({
       title: 'Нефтебазы',
       sub: 'Запасы продуктов, доступные для загрузки бензовозов',
-      actions: admin ? [h('button.btn.primary', { type: 'button', onclick: () => edit(null) }, icon('plus'), 'Новая нефтебаза')] : [],
+      actions: [
+        ordered.length > 6 ? searchInput('Название, адрес', '', draw) : null,
+        admin ? h('button.btn.primary', { type: 'button', onclick: () => edit(null) }, icon('plus'), 'Новая нефтебаза') : null,
+      ],
     }),
-    h('div.grid.two', cards),
+    box,
   ];
 }

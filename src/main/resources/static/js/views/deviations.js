@@ -3,7 +3,7 @@
 import {
   h, get, post, role, navigate, toast, errorCallout, act,
   L, dt, numOrNull, DEVIATION_STATUS, DEVIATION_TYPE, DECISION, TRIP_STATUS, DELIVERY_STATUS,
-  status, pageHead, panel, table, facts, segmented, field, input,
+  status, pageHead, panel, table, facts, segmented, field, input, dataTable, clip,
 } from '../core.js';
 
 export async function deviationsPage({ query }) {
@@ -15,14 +15,14 @@ export async function deviationsPage({ query }) {
     .concat(Object.entries(DEVIATION_STATUS).map(([value, s]) => ({ value, label: s.label, count: all.filter(d => d.status === value).length })));
 
   const columns = [
-    { label: '№', render: d => h('span.id', d.id) },
-    { label: 'Статус', render: d => status(DEVIATION_STATUS, d.status) },
-    { label: 'Тип', render: d => DEVIATION_TYPE[d.type] || d.type },
-    { label: 'Рейс', render: d => h('span', h('span.id', `№ ${d.trip_id}`), h('span.muted', ` · ${d.reg_number || ''}`)) },
-    { label: 'АЗС', render: d => d.station_name || h('span.muted', 'рейс в целом') },
+    { label: '№', render: d => h('span.id', d.id), sort: d => d.id },
+    { label: 'Статус', render: d => status(DEVIATION_STATUS, d.status), sort: d => Object.keys(DEVIATION_STATUS).indexOf(d.status) },
+    { label: 'Тип', render: d => DEVIATION_TYPE[d.type] || d.type, sort: d => DEVIATION_TYPE[d.type] },
+    { label: 'Рейс', render: d => h('div', `№ ${d.trip_id}`, h('div.mono.muted', d.reg_number || '—')), sort: d => d.trip_id },
+    { label: 'АЗС', render: d => d.station_name || h('span.muted', 'рейс в целом'), sort: d => d.station_name },
     { label: 'Решение', render: d => d.decision ? DECISION[d.decision]?.label || d.decision : h('span.muted', '—') },
-    { label: 'Зарегистрировано', render: d => h('span.num.secondary', dt(d.registered_at)) },
-    { label: 'Описание', render: d => h('div.clip.secondary', d.description) },
+    { label: 'Зарегистрировано', render: d => h('span.num.secondary', dt(d.registered_at)), sort: d => Date.parse(d.registered_at) },
+    { label: 'Описание', render: d => clip(d.description) },
   ];
 
   return [
@@ -30,9 +30,13 @@ export async function deviationsPage({ query }) {
       title: 'Отклонения',
       sub: role('dispatcher', 'admin') ? 'Отклонения по всем рейсам' : 'Отклонения по рейсам, в которых вы участвуете',
     }),
-    h('section.panel',
-      h('div.toolbar', segmented(options, current, v => navigate(v ? `#/deviations?status=${v}` : '#/deviations'))),
-      table(columns, rows, { onRow: d => navigate(`#/deviations/${d.id}`), empty: 'Отклонений нет' })),
+    dataTable({
+      key: 'deviations', filter: current, columns, rows,
+      toolbar: segmented(options, current, v => navigate(v ? `#/deviations?status=${v}` : '#/deviations')),
+      search: d => [d.id, DEVIATION_TYPE[d.type], d.trip_id, d.reg_number, d.station_name, d.description].join(' '),
+      placeholder: 'Рейс, АЗС, описание',
+      onRow: d => navigate(`#/deviations/${d.id}`), empty: 'Отклонений нет',
+    }),
   ];
 }
 
@@ -51,9 +55,9 @@ export async function deviationPage({ params, rerender }) {
     }, 'Закрыть отклонение'));
   }
 
-  const side = h('div.stack',
+  const side = h('div.stack.side',
     panel('Сведения', null, h('div.panel-body', facts([
-      ['Рейс', h('a', { href: `#/trips/${d.trip_id}` }, h('span.id', `№ ${d.trip_id}`), ' ', status(TRIP_STATUS, d.trip_status))],
+      ['Рейс', h('a.flags', { href: `#/trips/${d.trip_id}`, style: { gap: '4px 12px' } }, `№ ${d.trip_id}`, status(TRIP_STATUS, d.trip_status))],
       ['Бензовоз', h('span.mono', d.reg_number || '—')],
       ['АЗС', d.station_name || 'рейс в целом'],
       d.delivery_id ? ['Поставка', h('span.num', `№ ${d.delivery_id}, ${L(d.delivery_planned)}`)] : null,
@@ -64,7 +68,7 @@ export async function deviationPage({ params, rerender }) {
 
   const main = h('div.stack',
     panel('Что произошло', null, h('div.panel-body',
-      h('div', { style: { fontWeight: 500, marginBottom: '8px' } }, DEVIATION_TYPE[d.type] || d.type),
+      h('div.strong', { style: { marginBottom: '4px' } }, DEVIATION_TYPE[d.type] || d.type),
       h('p.secondary', d.description))));
 
   if (d.status === 'open' && dispatcher) main.append(decisionPanel(d, rerender));
@@ -74,7 +78,7 @@ export async function deviationPage({ params, rerender }) {
 
   if (d.decision) {
     main.append(panel('Решение диспетчера', null, h('div.panel-body',
-      h('div', { style: { fontWeight: 500 } }, DECISION[d.decision]?.label || d.decision),
+      h('div.strong', { style: { marginBottom: '4px' } }, DECISION[d.decision]?.label || d.decision),
       h('p.secondary', DECISION[d.decision]?.hint || ''))));
   }
 
@@ -91,7 +95,7 @@ export async function deviationPage({ params, rerender }) {
       back: { href: '#/deviations', label: 'Отклонения' },
       title: `Отклонение № ${d.id}`,
       badge: status(DEVIATION_STATUS, d.status),
-      sub: [`рейс № ${d.trip_id}`, h('span.sep', '·'), d.station_name || 'рейс в целом'],
+      sub: [`Рейс № ${d.trip_id}`, h('span.sep', '·'), d.station_name || 'рейс в целом'],
       actions,
     }),
     h('div.grid.main-side', main, side),
@@ -161,8 +165,8 @@ function decisionPanel(d, rerender) {
     h('div.radio-list', radios),
     volumeField,
     d.delivery_id ? null : h('p.muted', { style: { marginTop: '12px' } }, 'Отклонение не относится к поставке, поэтому доступно только ожидание'),
-    h('div', { style: { marginTop: '16px' } }, previewBox, errorBox),
-    h('div.actions', { style: { justifyContent: 'flex-start', marginTop: '16px' } }, previewBtn, decideBtn)));
+    h('div.preview', previewBox, errorBox),
+    h('div.actions', { style: { marginTop: '16px' } }, previewBtn, decideBtn)));
 }
 
 function previewView(p) {

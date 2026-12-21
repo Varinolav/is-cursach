@@ -1,6 +1,7 @@
 // Вход, оболочка с навигацией по роли и маршрутизация по hash.
 
-import { h, icon, api, session, basicToken, setUnauthorizedHandler, ROLE, field, input, errorCallout, svgNode } from './core.js';
+import { h, icon, api, session, basicToken, setUnauthorizedHandler, ROLE, field, input, errorCallout, svgNode, resetLists } from './core.js';
+import { truckDiagram } from './viz.js';
 import { todayPage } from './views/today.js';
 import { requestsPage, requestPage, requestFormPage } from './views/requests.js';
 import { tripsPage, tripPage, planPage } from './views/trips.js';
@@ -67,15 +68,24 @@ const DEMO = [
   ['admin', 'Администратор'],
 ];
 
+// пример загрузки для схемы на экране входа
+const SCENE = [
+  { number: 1, capacity: 7000, product: 'АИ-95', fill: 6400 },
+  { number: 2, capacity: 6000, product: 'АИ-92', fill: 5600 },
+  { number: 3, capacity: 5000, product: 'АИ-98', fill: 2900 },
+  { number: 4, capacity: 7000, product: 'ДТ', fill: 6200 },
+];
+
 function brandMark() {
-  return svgNode('<svg class="brand-mark" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" rx="5" fill="#e0861a"/><path d="M5 13h10M5 10h6M5 7h10" stroke="#15171a" stroke-width="1.5" stroke-linecap="round"/></svg>');
+  // уровень топлива в цистерне, вид с торца
+  return svgNode('<svg class="brand-mark" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" rx="5" fill="#e0861a"/><circle cx="10" cy="10" r="5.6" fill="none" stroke="#1d1306" stroke-width="1.5"/><path d="M4.49 11A5.6 5.6 0 0 0 15.51 11Z" fill="#1d1306"/></svg>');
 }
 
 function renderLogin(message) {
   const login = input({ name: 'login', autocomplete: 'username', required: true });
   const password = input({ name: 'password', type: 'password', autocomplete: 'current-password', required: true });
   const errorBox = h('div', message ? errorCallout({ message }) : null);
-  const submit = h('button.btn.primary', { type: 'submit', style: { width: '100%' } }, 'Войти');
+  const submit = h('button.btn.primary.wide', { type: 'submit' }, 'Войти');
 
   const form = h('form.form', {
     onsubmit: async e => {
@@ -98,17 +108,20 @@ function renderLogin(message) {
   }, field('Логин', login), field('Пароль', password), errorBox, submit);
 
   root.replaceChildren(h('div.login',
-    h('div.login-form-side', h('div.login-box',
-      h('div.brand', { style: { padding: 0, margin: 0 } }, brandMark(), h('div', 'Доставка нефтепродуктов', h('small', 'Нефтебазы, бензовозы, АЗС'))),
-      h('h1', 'Вход в систему'),
-      h('p.lead', 'Заявки АЗС, рейсы бензовозов, слив и приёмка топлива'),
-      form,
-      h('div.demo-accounts',
-        h('div.nav-label', 'Тестовые учётные записи, пароль password'),
-        h('div.demo-list', DEMO.map(([l, r]) => h('button', {
-          type: 'button',
-          onclick: () => { login.value = l; password.value = 'password'; password.focus(); },
-        }, h('span', r), h('span.mono', l)))))))));
+    h('div.login-form-side',
+      h('div.brand', brandMark(), h('div', 'Доставка нефтепродуктов')),
+      h('div.login-box',
+        h('h1', 'Вход в систему'),
+        form,
+        h('div.demo-accounts',
+          h('div.nav-label', 'Тестовые учётные записи, пароль password'),
+          h('div.demo-list', DEMO.map(([l, r]) => h('button', {
+            type: 'button',
+            onclick: () => { login.value = l; password.value = 'password'; password.focus(); },
+          }, h('span', r), h('span.mono', l))))))),
+    h('div.login-scene',
+      h('p', 'Каждый литр от нефтебазы до резервуара АЗС'),
+      truckDiagram(SCENE))));
   login.focus();
 }
 
@@ -128,17 +141,17 @@ function renderShell() {
   mainEl = h('main.main');
   root.replaceChildren(h('div.shell',
     h('aside.sidebar',
-      h('a.brand', { href: home() }, brandMark(), h('div', 'Доставка нефтепродуктов', h('small', ROLE[u.role] || u.role))),
+      h('a.brand', { href: home() }, brandMark(), h('div', 'Доставка нефтепродуктов')),
       navEl,
       h('div.sidebar-foot',
-        h('div.who-name', u.full_name),
-        h('div.who-role', [ROLE[u.role], u.login].join(' · ')),
-        h('button.logout', { type: 'button', onclick: logout }, icon('logout'), 'Выйти'))),
+        h('div.who', h('div.who-name', { title: u.full_name }, u.full_name), h('div.who-role', ROLE[u.role] || u.role)),
+        h('button.btn.ghost.sm.icon-only', { type: 'button', onclick: logout, title: 'Выйти', 'aria-label': 'Выйти' }, icon('logout')))),
     mainEl));
   route();
 }
 
 function logout() {
+  resetLists();
   session.token = null;
   session.user = null;
   location.hash = '';
@@ -146,6 +159,7 @@ function logout() {
 }
 
 setUnauthorizedHandler(() => {
+  resetLists();
   session.token = null;
   session.user = null;
   renderLogin('Сеанс завершён, войдите снова');

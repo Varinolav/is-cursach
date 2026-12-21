@@ -2,11 +2,11 @@
 
 import {
   h, icon, get, post, put, session, role, navigate, act, toast, modal, confirmAction, errorCallout,
-  L, n, kg, dt, span, toLocalInput, fromLocalInput, dayAt, numOrNull,
+  L, n, kg, dt, span, plural, shortName, limited, dataTable, clip, toLocalInput, fromLocalInput, dayAt, numOrNull,
   TRIP_STATUS, DELIVERY_STATUS, DEVIATION_STATUS, DEVIATION_TYPE, DISCHARGE_MODE, RESIDUAL,
   status, pageHead, panel, table, facts, history, segmented, field, input, select,
 } from '../core.js';
-import { productLabel, truckDiagram, truckLegend, routeStrip } from '../viz.js';
+import { productLabel, truckDiagram, truckLegend, routeStrip, compartmentsOf } from '../viz.js';
 
 const ACTIVE = ['approved', 'loading', 'ready', 'in_progress', 'suspended'];
 
@@ -33,15 +33,18 @@ export async function tripsPage({ query }) {
   }[session.user.role];
 
   const columns = [
-    { label: '№', render: t => h('span.id', t.id) },
-    { label: 'Статус', render: t => status(TRIP_STATUS, t.status) },
-    { label: 'Время по плану', render: t => h('span.num', span(t.planned_start, t.planned_end)) },
-    { label: 'Бензовоз и водитель', render: t => h('div', h('div.mono', t.reg_number || '—'), h('div.muted', shortName(t.driver_name))) },
-    { label: 'Маршрут', render: listStrip },
+    { label: '№', render: t => h('span.id', t.id), sort: t => t.id },
+    { label: 'Статус', render: t => status(TRIP_STATUS, t.status), sort: t => Object.keys(TRIP_STATUS).indexOf(t.status) },
     {
-      label: 'Отклонения', cls: 'r',
-      render: t => Number(t.open_deviations) > 0 ? h('span.status.t-warn', `${t.open_deviations} открыто`) : h('span.muted', '—'),
+      label: 'Отклонения', sort: t => Number(t.open_deviations),
+      render: t => Number(t.open_deviations) > 0 ? h('span.status.t-bad', `${t.open_deviations} без решения`) : h('span.muted', '—'),
     },
+    { label: 'Время по плану', render: t => h('span.num', span(t.planned_start, t.planned_end)), sort: t => Date.parse(t.planned_start) },
+    {
+      label: 'Бензовоз и водитель', sort: t => t.reg_number,
+      render: t => h('div', h('div.mono', t.reg_number || '—'), h('div.muted.clip', { title: t.driver_name || null }, shortName(t.driver_name))),
+    },
+    { label: 'Маршрут', render: listStrip },
   ];
 
   return [
@@ -50,9 +53,13 @@ export async function tripsPage({ query }) {
       sub,
       actions: role('dispatcher') ? [h('a.btn.primary', { href: '#/trips/plan' }, icon('route'), 'Спланировать рейс')] : [],
     }),
-    h('section.panel',
-      h('div.toolbar', segmented(options, current, v => navigate(v ? `#/trips?group=${v}` : '#/trips'))),
-      table(columns, rows, { onRow: t => navigate(`#/trips/${t.id}`), empty: 'Рейсов нет' })),
+    dataTable({
+      key: 'trips', filter: current, columns, rows,
+      toolbar: segmented(options, current, v => navigate(v ? `#/trips?group=${v}` : '#/trips')),
+      search: t => [t.id, t.reg_number, t.driver_name, t.depot_name, t.route].join(' '),
+      placeholder: 'Номер, водитель, АЗС',
+      onRow: t => navigate(`#/trips/${t.id}`), empty: 'Рейсов нет',
+    }),
   ];
 }
 
@@ -97,20 +104,31 @@ export async function planPage({ query }) {
   const reqCols = [
     {
       cls: 'w-check', render: r => h('input', {
-        type: 'checkbox', checked: chosen.has(r.id), 'aria-label': `Заявка ${r.id}`, style: { accentColor: 'var(--accent)' },
+        type: 'checkbox', checked: chosen.has(r.id), 'aria-label': `Заявка ${r.id}`,
         onchange: e => {
           e.target.checked ? chosen.add(r.id) : chosen.delete(r.id);
           e.target.closest('tr').classList.toggle('selected', e.target.checked);
+          updateChosen();
         },
       }),
     },
-    { label: '№', render: r => h('span.id', r.id) },
-    { label: 'АЗС', render: r => r.station_name },
-    { label: 'Строк', cls: 'r', render: r => h('span.num', r.line_count) },
-    { label: 'Объём', cls: 'r', render: r => h('span.num', `${n(r.total_min)} – ${L(r.total_max)}`) },
-    { label: 'Подана', render: r => h('span.num.secondary', dt(r.submitted_at)) },
-    { label: 'Комментарий', render: r => h('div.clip.secondary', r.comment || '') },
+    { label: '№', render: r => h('span.id', r.id), sort: r => r.id },
+    { label: 'АЗС', render: r => h('div.clip', { title: r.station_name }, r.station_name), sort: r => r.station_name },
+    { label: 'Строк', cls: 'r', render: r => h('span.num', r.line_count), sort: r => Number(r.line_count) },
+    { label: 'Объём', cls: 'r', render: r => h('span.num', `${n(r.total_min)} – ${L(r.total_max)}`), sort: r => Number(r.total_max) },
+    { label: 'Подана', render: r => h('span.num.secondary', dt(r.submitted_at)), sort: r => Date.parse(r.submitted_at) },
+    { label: 'Комментарий', render: r => clip(r.comment) },
   ];
+
+  const chosenText = h('p.secondary');
+  function updateChosen() {
+    const list = requests.filter(r => chosen.has(r.id));
+    const sum = k => list.reduce((s, r) => s + Number(r[k] || 0), 0);
+    chosenText.textContent = list.length
+      ? `Выбрано заявок: ${list.length}, ${n(sum('total_min'))} – ${L(sum('total_max'))}`
+      : 'Отметьте заявки, которые войдут в рейс';
+  }
+  updateChosen();
 
   const errorBox = h('div');
   const submit = h('button.btn.primary', {
@@ -143,19 +161,21 @@ export async function planPage({ query }) {
       sub: 'План распределит заявки по отсекам и проверит вместимость, правила наполнения, нагрузку на оси и окна приёма',
     }),
     h('div.grid.main-side',
-      panel('Поданные заявки', `${requests.length}`,
-        table(reqCols, requests, {
-          rowClass: r => chosen.has(r.id) ? 'selected' : '',
-          empty: 'Нет заявок, ожидающих планирования',
-        })),
-      h('div.stack',
+      dataTable({
+        key: 'plan', columns: reqCols, fill: false, size: 20,
+        rows: [...requests].sort((a, b) => preselected.has(b.id) - preselected.has(a.id)),
+        toolbar: h('h2.strong', { style: { fontSize: '15px' } }, 'Поданные заявки'),
+        search: r => [r.id, r.station_name, r.comment].join(' '), placeholder: 'Номер, АЗС',
+        rowClass: r => chosen.has(r.id) ? 'selected' : '',
+        empty: 'Нет заявок, ожидающих планирования',
+      }),
+      h('div.stack.side.plan-side.sticky',
         panel('Параметры рейса', null, h('div.panel-body.form',
           field('Нефтебаза', depot),
           field('Начало рейса', start),
           h('label.field', h('span', 'Бензовоз'), truck, truckHint),
           field('Водитель', driver))),
-        errorBox,
-        h('div.actions', { style: { justifyContent: 'flex-start' } }, submit))),
+        h('div.stack', { style: { gap: '12px' } }, chosenText, submit, errorBox))),
   ];
 }
 
@@ -213,17 +233,7 @@ export async function tripPage({ params, rerender }) {
   }
 
   // --- цистерна ---
-  const own = compartments.filter(c => c.truck_id === t.truck_id).sort((a, b) => a.number - b.number);
-  const loadsByComp = Object.fromEntries(t.loads.map(l => [l.compartment_number, l]));
-  const comps = (own.length ? own : t.loads.map(l => ({ number: l.compartment_number, capacity: l.capacity }))).map(c => {
-    const l = loadsByComp[c.number];
-    // до фактической загрузки в отсеке ничего нет: показываем только план
-    const fill = l && l.actual_volume != null ? (l.current_volume ?? l.actual_volume) : null;
-    return {
-      number: c.number, capacity: c.capacity, product: l?.product_name || null, productId: l?.product_id,
-      planned: l?.planned_volume ?? null, fill: fill ?? null,
-    };
-  });
+  const comps = compartmentsOf(t, compartments);
   const sum = (k) => t.loads.reduce((s, l) => s + Number(l[k] || 0), 0);
   const anyActual = t.loads.some(l => l.actual_volume != null);
   const anyCurrent = anyActual && t.loads.some(l => l.current_volume != null);
@@ -256,11 +266,9 @@ export async function tripPage({ params, rerender }) {
 
   // --- сбоку ---
   const info = panel('Сведения', null, h('div.panel-body', facts([
-    ['Бензовоз', h('span', h('span.mono', t.reg_number || '—'), ' ',
-      t.has_pump ? h('span.flag', 'насос') : null, ' ', t.has_meter ? h('span.flag', 'счётчик') : null)],
-    ['Масса', `${kg(t.curb_mass)} пустой, до ${kg(t.max_gross_mass)}`],
-    ['Водитель', t.driver_name || '—'],
-    ['Нефтебаза', t.depot_name],
+    ['Масса', h('span.num', `${n(t.curb_mass)} – ${kg(t.max_gross_mass)}`)],
+    ['Оснащение', t.has_pump || t.has_meter
+      ? h('span.flags', t.has_pump ? h('span.flag', 'насос') : null, t.has_meter ? h('span.flag', 'счётчик') : null) : 'нет'],
     ['План', h('span.num', span(t.planned_start, t.planned_end))],
     ['Факт', h('span.num', t.actual_start ? span(t.actual_start, t.actual_end) : '—')],
     t.residual_action ? ['Остаток', RESIDUAL[t.residual_action] || t.residual_action] : null,
@@ -270,10 +278,9 @@ export async function tripPage({ params, rerender }) {
     h('strong', 'Проверка плана нашла нарушения'),
     h('ul', t.violations.map(v => h('li', h('span.mono', v.rule_code), ' ', v.details)))) : null;
 
-  const devPanel = panel('Отклонения', t.deviations.length ? `${t.deviations.length}` : null,
+  const devPanel = panel('Отклонения', null,
     table([
-      { label: '№', render: d => h('span.id', d.id) },
-      { label: 'Тип', render: d => DEVIATION_TYPE[d.type] || d.type },
+      { label: 'Тип', cls: 'wrap', render: d => DEVIATION_TYPE[d.type] || d.type },
       { label: 'Статус', render: d => status(DEVIATION_STATUS, d.status) },
     ], t.deviations, { onRow: d => navigate(`#/deviations/${d.id}`), empty: 'Отклонений нет' }));
 
@@ -285,44 +292,37 @@ export async function tripPage({ params, rerender }) {
       sub: [h('span.mono', t.reg_number || '—'), h('span.sep', '·'), t.driver_name || 'водитель не назначен', h('span.sep', '·'), t.depot_name],
       actions,
     }),
-    st === 'suspended' ? h('div.callout.warn', { style: { marginBottom: '20px' } },
+    st === 'suspended' ? h('div.callout.bad',
       h('strong', 'Рейс приостановлен'), 'Операции продолжатся после решения диспетчера по отклонению') : null,
-    h('div.grid.main-side', truckPanel, h('div.stack', info, violations)),
+    h('div.grid.main-side', truckPanel, h('div.stack.side', violations, info, devPanel)),
     editLoads ? null : routePanel,
     h('div.grid.main-side',
       h('div.stack',
         panel('Загрузка по отсекам', editLoads ? 'Введите фактический объём каждого отсека' : null, table(loadCols, t.loads, { empty: 'Отсеки не распределены' })),
         editLoads ? routePanel : null),
-      h('div.stack',
-        devPanel,
-        panel('История', null, history(t.history, { ...TRIP_STATUS, ...DELIVERY_STATUS })))),
+      h('div.stack.side', panel('История', null, history(t.history, { ...TRIP_STATUS, ...DELIVERY_STATUS })))),
   ];
 }
 
-/** Полоса маршрута в списке: нефтебаза и АЗС из строки маршрута; пройденное — по состоянию рейса. */
+/**
+ * Полоса маршрута в списке. В строке списка нет отметок о прибытии, поэтому для рейсов
+ * в пути пройденные АЗС уточняются по карточке рейса.
+ */
 function listStrip(t) {
-  const names = [String(t.depot_name || '').replace(/^Нефтебаза\s*/, '')]
-    .concat(String(t.route || '').split('→').map(x => x.trim()).filter(Boolean));
-  const done = t.status === 'completed' ? names.length : (t.actual_start ? 1 : 0);
-  return routeStrip(names, done);
-}
-
-/** «Павлов Сергей Александрович» → «Павлов С. А.» */
-function shortName(full) {
-  if (!full) return 'водитель не назначен';
-  const [last, ...rest] = full.split(/\s+/);
-  return [last, ...rest.map(x => `${x[0]}.`)].join(' ');
+  const stations = String(t.route || '').split('→').map(x => x.trim()).filter(Boolean);
+  const done = t.status === 'completed' ? stations.length + 1 : (t.actual_start ? 1 : 0);
+  const box = h('div', routeStrip(t.depot_name, stations, done));
+  if (['in_progress', 'suspended'].includes(t.status)) {
+    // к моменту запроса строка уже на экране; если её успели пролистать, запрос не нужен
+    setTimeout(() => limited(() => (box.isConnected ? get(`/trips/${t.id}`) : Promise.reject()))
+      .then(full => box.replaceChildren(routeStrip(t.depot_name, stations, 1 + full.stops.filter(s => s.actual_arrival).length)))
+      .catch(() => {}), 50);
+  }
+  return box;
 }
 
 function stat(label, value) {
   return h('div.stat', h('div.label', label), h('div.value', value));
-}
-
-function plural(k, one, few, many) {
-  const a = k % 10, b = k % 100;
-  if (a === 1 && b !== 11) return one;
-  if (a >= 2 && a <= 4 && (b < 12 || b > 14)) return few;
-  return many;
 }
 
 function loadInput(t, l, redo) {
@@ -338,6 +338,10 @@ function stopBlock(t, s, u, running, redo) {
   const arrived = !!s.actual_arrival;
   const myStation = role('station_operator') && s.station_id === u.station_id;
   const driver = role('driver');
+  // колонка действий появляется сразу у всех остановок, если действие есть хотя бы в одной
+  const ctx = { myStation, driver, running, redo };
+  const hasActions = t.stops.some(x => x.deliveries.some(d =>
+    deliveryAction(t, d, { ...ctx, myStation: role('station_operator') && x.station_id === u.station_id })));
 
   const head = h('div.stop-head',
     h('div',
@@ -357,10 +361,10 @@ function stopBlock(t, s, u, running, redo) {
     { label: 'Отпущено', cls: 'r', render: d => h('span.num', L(d.dispensed_volume)) },
     { label: 'Принято', cls: 'r', render: d => h('span.num', L(d.accepted_volume)) },
     { label: 'Состояние', render: d => status(DELIVERY_STATUS, d.status) },
-    { label: '', cls: 'w-actions', render: d => deliveryAction(t, d, { myStation, driver, running, redo }) },
-  ];
+    hasActions ? { label: '', cls: 'r', render: d => deliveryAction(t, d, ctx) } : null,
+  ].filter(Boolean);
 
-  return h(`div.stop${arrived ? '.arrived' : ''}`,
+  return h(`div.stop${arrived ? '.arrived' : ''}${hasActions ? '.has-actions' : ''}`,
     h('div.stop-no', s.seq_no),
     h('div', head, h('div.deliveries', table(cols, s.deliveries, { empty: 'Поставок нет' }))));
 }

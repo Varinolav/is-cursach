@@ -1,7 +1,7 @@
 // Схемы уровней: цистерна бензовоза по отсекам и мерная шкала резервуара или строки заявки.
 // Цвет здесь означает продукт; остальной интерфейс нейтральный.
 
-import { h, svgNode, esc, n } from './core.js';
+import { h, svgNode, esc, n, L, time, day } from './core.js';
 
 const PRODUCT_COLORS = {
   'АИ-92': '#6f9a72',
@@ -83,10 +83,15 @@ export function truckDiagram(comps) {
     hatches.push(rect(cx - 320, TT - 10, cx + 320, TT + 110, `rx="1.5" fill="${LIGHT}" ${LINE}`),
       rect(cx - 260, TT + 110, cx + 260, TT + 170, `rx="1" fill="${STEEL}"`));
     const volume = c.fill != null ? c.fill : c.planned;
+    // в узком отсеке подпись короче, чтобы соседние не наезжали друг на друга
+    const cap = `${esc(n(c.capacity))} л`;
+    const amount = volume == null ? cap : ws < 128 ? `${esc(n(volume))} л` : `${esc(n(volume))} / ${cap}`;
+    const name = String(c.label ?? c.product ?? 'Пусто');
+    const fit = Math.max(3, Math.floor(ws / 9));
     labels.push(
-      `<text x="${X(cx)}" y="20" text-anchor="middle" font-size="15" fill="#85888b">№ ${esc(c.number)}</text>`,
-      `<text x="${X(cx)}" y="295" text-anchor="middle" font-size="17" fill="${INK}">${esc(c.label ?? c.product ?? 'Пусто')}</text>`,
-      `<text x="${X(cx)}" y="316" text-anchor="middle" font-size="15" fill="#54575a" class="t-num">${volume != null ? esc(n(volume)) + ' / ' : ''}${esc(n(c.capacity))} л</text>`,
+      `<text x="${X(cx)}" y="20" text-anchor="middle" font-size="16" fill="#6a6d70">№ ${esc(c.number)}</text>`,
+      `<text x="${X(cx)}" y="294" text-anchor="middle" font-size="17" fill="${INK}">${esc(name.length > fit ? `${name.slice(0, fit - 1)}…` : name)}</text>`,
+      ws < 64 ? '' : `<text x="${X(cx)}" y="316" text-anchor="middle" font-size="16" fill="#4c4f52">${amount}</text>`,
     );
     x += w;
   });
@@ -264,12 +269,89 @@ export function lineGauge({ min, max, accepted, inWork }) {
     h('div.gauge-ticks'));
 }
 
-/** Полоса маршрута: нефтебаза ■ — АЗС ● — АЗС ○; done — сколько точек пройдено. */
-export function routeStrip(names, doneCount = 0, { depot = true } = {}) {
-  const el = h('div.route-strip');
-  names.forEach((name, i) => {
-    if (i > 0) el.append(h(`span.seg${i < doneCount ? '.done' : ''}`));
-    el.append(h(`span.node${i === 0 && depot ? '.depot' : ''}${i < doneCount ? '.done' : ''}`, name));
+/** Отсеки бензовоза вместе с загрузкой рейса: пустые отсеки тоже видны. */
+export function compartmentsOf(t, compartments) {
+  const own = compartments.filter(c => c.truck_id === t.truck_id).sort((a, b) => a.number - b.number);
+  const loads = Object.fromEntries(t.loads.map(l => [l.compartment_number, l]));
+  return (own.length ? own : t.loads.map(l => ({ number: l.compartment_number, capacity: l.capacity }))).map(c => {
+    const l = loads[c.number];
+    return {
+      number: c.number, capacity: c.capacity, product: l?.product_name || null, productId: l?.product_id,
+      planned: l?.planned_volume ?? null,
+      // до фактической загрузки в отсеке ничего нет: показываем только план
+      fill: l && l.actual_volume != null ? (l.current_volume ?? l.actual_volume) : null,
+    };
+  });
+}
+
+/** Мини-цистерна для списков: отсек № 1 справа, у тягача, как на большой схеме. */
+export function tanker(comps) {
+  const text = comps.map(c => `№ ${c.number}: ${c.product ? `${c.product}, ${c.fill != null ? L(c.fill) : `план ${L(c.planned)}`}` : 'пусто'}`);
+  return h('div.tanker', { role: 'img', title: text.join('\n'), 'aria-label': text.join('; ') },
+    [...comps].sort((a, b) => b.number - a.number).map(c => {
+      const volume = c.fill ?? c.planned;
+      const level = volume ? Math.min(100, Number(volume) / (Number(c.capacity) || 1) * 100) : 0;
+      return h('span', { style: { flex: `${Number(c.capacity) || 1} 1 0` } },
+        level ? h(`i${c.fill == null ? '.plan' : ''}`, { style: { height: `${level}%`, background: productColor(c.product, c.productId) } }) : null);
+    }));
+}
+
+/**
+ * Какие точки длинного маршрута показать: нефтебаза, последняя пройденная, следующие и конечная.
+ * Возвращает индексы и пропуски {gap: сколько скрыто}.
+ */
+function visibleStops(total, done, max) {
+  if (total <= max) return Array.from({ length: total }, (_, i) => i);
+  const keep = new Set([0, total - 1]);
+  // при трёх точках в середине остаётся следующая, при большем числе — ещё и последняя пройденная
+  for (let i = Math.min(Math.max(1, max > 3 ? done - 1 : done), total - 2); keep.size < max - 1 && i < total; i++) keep.add(i);
+  for (let i = total - 2; keep.size < max - 1; i--) keep.add(i);
+  const out = [];
+  let prev = -1;
+  [...keep].sort((a, b) => a - b).forEach(i => {
+    if (i - prev > 1) out.push({ gap: i - prev - 1 });
+    out.push(i);
+    prev = i;
+  });
+  return out;
+}
+
+const depotShort = name => String(name || 'Нефтебаза').replace(/^Нефтебаза\s*/, '') || 'Нефтебаза';
+
+/** Полоса маршрута: нефтебаза ■ — АЗС ● — АЗС ○; done — сколько точек пройдено, считая нефтебазу. */
+export function routeStrip(depot, stations, done = 0) {
+  const names = [depotShort(depot), ...stations];
+  const el = h('div.route-strip', { title: names.join(' → ') });
+  visibleStops(names.length, done, names.length > 4 ? 3 : 4).forEach((p, k) => {
+    const passed = i => i < done;
+    if (p.gap) { el.append(h('span.seg'), h('span.more', `ещё ${p.gap}`)); return; }
+    if (k > 0) el.append(h(`span.seg${passed(p) ? '.done' : ''}`));
+    el.append(h(`span.node${p === 0 ? '.depot' : ''}${passed(p) ? '.done' : ''}`, h('b', names[p])));
   });
   return el;
+}
+
+/** Маршрут рейса на доске: точки со временем, фактическим или плановым. */
+export function tripTrack(t) {
+  const now = new Date();
+  const stops = [...t.stops].sort((a, b) => a.seq_no - b.seq_no);
+  const points = [{ name: depotShort(t.depot_name), actual: t.actual_start, planned: t.planned_start },
+    ...stops.map(s => ({ name: s.station_name, actual: s.actual_arrival, planned: s.planned_arrival }))];
+  const done = points.filter(p => p.actual).length;
+  const shown = visibleStops(points.length, done, 5);
+  let lastDay = '';
+  return h('div.track', { title: points.map(p => p.name).join(' → ') }, shown.map((i, k) => {
+    if (i.gap) return h('div.gap', h('span.track-dot'), h('div', `ещё ${i.gap}`));
+    const p = points[i];
+    const d = new Date(p.actual || p.planned);
+    const date = d.toDateString() === lastDay ? '' : `, ${day(d)}`; // дата — только там, где она сменилась
+    lastDay = d.toDateString();
+    const following = shown[k + 1];
+    const passed = p.actual && following !== undefined && !following.gap && points[following].actual;
+    return h('div', { class: [i === 0 ? 'depot' : '', p.actual ? 'done' : '', passed ? 'passed' : ''].join(' ') },
+      h('span.track-dot'),
+      h('div.clip', p.name),
+      h('time', { class: !p.actual && d < now ? 'late' : '', title: p.actual ? 'фактически' : 'по плану' },
+        `${time(d)}${date}`));
+  }));
 }
