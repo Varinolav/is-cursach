@@ -17,7 +17,6 @@ import ru.itmo.fuel.security.CurrentUser;
 import java.time.OffsetDateTime;
 import java.util.List;
 
-/** Заявки АЗС: создание, редактирование черновика, подача, отмена, просмотр и степень исполнения. */
 @Service
 @RequiredArgsConstructor
 public class RequestService {
@@ -28,7 +27,6 @@ public class RequestService {
     private final StationRepository stations;
     private final AuditService audit;
 
-    /** Список заявок: оператор АЗС видит заявки своей станции, диспетчер и администратор — все. */
     public List<RequestSummaryDto> list(CurrentUser user, String status) {
         Integer stationId = user.is(CurrentUser.STATION_OPERATOR) ? user.stationId() : null;
         if (user.is(CurrentUser.DEPOT_OPERATOR) || user.is(CurrentUser.DRIVER)) {
@@ -37,7 +35,6 @@ public class RequestService {
         return requests.findSummaries(stationId, status);
     }
 
-    /** Карточка заявки: состояние, строки со степенью исполнения (FR-30), история (FR-32). */
     public RequestDetailsDto get(CurrentUser user, int id) {
         FuelRequest r = load(id);
         if (user.is(CurrentUser.STATION_OPERATOR) && !r.getStationId().equals(user.stationId())) {
@@ -60,7 +57,6 @@ public class RequestService {
         return new IdDto(r.getId());
     }
 
-    /** Редактировать можно только черновик (FR-06). */
     @Transactional
     public void update(CurrentUser user, int id, RequestInput dto) {
         audit.setUser(user.id());
@@ -72,7 +68,6 @@ public class RequestService {
         saveLines(r, dto.lines());
     }
 
-    /** Подача заявки диспетчеру: черновик → подана. */
     @Transactional
     public void submit(CurrentUser user, int id) {
         audit.setUser(user.id());
@@ -85,7 +80,6 @@ public class RequestService {
         requests.saveAndFlush(r);
     }
 
-    /** Отмена ещё не запланированной заявки. */
     @Transactional
     public void cancel(CurrentUser user, int id) {
         audit.setUser(user.id());
@@ -134,7 +128,6 @@ public class RequestService {
             l.setWindowStart(d.windowStart());
             l.setWindowEnd(d.windowEnd());
             l.setNeedsPump(Boolean.TRUE.equals(d.needsPump()));
-            // интервал объёма и окно проверяются ограничениями CHECK таблицы request_line
             lines.saveAndFlush(l);
         }
     }

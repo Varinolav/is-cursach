@@ -9,12 +9,8 @@ import ru.itmo.fuel.entity.Trip;
 
 import java.util.List;
 
-/** Рейсы. Вызывает функцию check_trip_plan и процедуры approve_trip, complete_trip этапа 2. */
 public interface TripRepository extends JpaRepository<Trip, Integer> {
 
-    // ---------- функции и процедуры PL/pgSQL ----------
-
-    /** Нарушения плана рейса (пустой список — план допустим). */
     @Query(value = "SELECT rule_code, details FROM check_trip_plan(:tripId)", nativeQuery = true)
     List<PlanViolationDto> checkTripPlan(int tripId);
 
@@ -26,9 +22,6 @@ public interface TripRepository extends JpaRepository<Trip, Integer> {
     @Query(value = "CALL complete_trip(:tripId, CAST(:residualAction AS residual_action))", nativeQuery = true)
     void completeTrip(int tripId, String residualAction);
 
-    // ---------- чтение ----------
-
-    /** Рейсы: все (allTrips) или связанные с нефтебазой, водителем или АЗС пользователя; activeOnly — без черновиков, завершённых и отменённых. */
     @Query("""
             SELECT new ru.itmo.fuel.dto.TripSummaryDto(t.id, t.status, t.plannedStart, t.plannedEnd,
                    t.actualStart, t.actualEnd, t.residualAction, tk.regNumber, u.fullName, d.name,
@@ -43,8 +36,6 @@ public interface TripRepository extends JpaRepository<Trip, Integer> {
             ORDER BY t.plannedStart DESC, t.id DESC""")
     List<TripSummaryDto> findSummaries(boolean allTrips, Integer depotId, Integer driverId, Integer stationId,
                                        boolean activeOnly);
-
-    // ---------- актуальность плана перед утверждением ----------
 
     @Query(value = """
             SELECT 'Бензовоз ' || tk.reg_number || ' недоступен' FROM trip t JOIN truck tk ON tk.id = t.truck_id
@@ -70,7 +61,6 @@ public interface TripRepository extends JpaRepository<Trip, Integer> {
             HAVING sum(d.planned_volume) > t.available_volume""", nativeQuery = true)
     List<String> findTankOverflows(int tripId);
 
-    /** Продукты, которых на нефтебазе рейса уже не хватает для плановой загрузки. */
     @Query(value = """
             SELECT 'На нефтебазе недостаточно продукта ' || p.name || ': есть '
                    || coalesce(dp.available_volume, 0) || ' л, в плане ' || sum(l.planned_volume) || ' л'
@@ -80,8 +70,6 @@ public interface TripRepository extends JpaRepository<Trip, Integer> {
             GROUP BY p.id, p.name, dp.available_volume
             HAVING sum(l.planned_volume) > coalesce(dp.available_volume, 0)""", nativeQuery = true)
     List<String> findDepotShortages(int tripId);
-
-    // ---------- изменения состояния ----------
 
     @Modifying
     @Query(value = "UPDATE trip SET status = CAST(:status AS trip_status) WHERE id = :tripId", nativeQuery = true)

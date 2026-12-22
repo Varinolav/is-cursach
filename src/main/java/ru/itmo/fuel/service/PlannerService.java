@@ -18,24 +18,6 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.*;
 
-/**
- * Планирование рейса (UC-01, FR-09 — FR-14).
- * <p>
- * Алгоритм:
- * <ol>
- *   <li>По выбранным заявкам определяются строки и объём, который осталось доставить
- *       (с учётом принятых и уже запланированных поставок и доступного объёма резервуара, BR-04, BR-12).</li>
- *   <li>Перебираются порядки посещения АЗС; для каждого считается расписание с учётом времени переездов
- *       и обслуживания; порядок допустим, если начало обслуживания попадает в окна приёма (BR-11).</li>
- *   <li>Для каждого свободного бензовоза перебором с возвратом строки распределяются по отсекам:
- *       продукт разрешён для отсека (BR-02), один продукт в отсеке (BR-01), объём загрузки разрешён (BR-05),
- *       деление отсека между АЗС — только при измерительной системе (BR-08).</li>
- *   <li>Кандидат записывается в БД черновиком рейса и проверяется функцией check_trip_plan
- *       (остатки перед каждым участком BR-06, масса BR-09, оси BR-10 и др.) и триггерами.
- *       Первый кандидат без нарушений сохраняется; иначе транзакция откатывается,
- *       а причина добавляется в список, который показывается диспетчеру (FR-14).</li>
- * </ol>
- */
 @Service
 @RequiredArgsConstructor
 public class PlannerService {
@@ -63,18 +45,15 @@ public class PlannerService {
     private final PlatformTransactionManager transactionManager;
     private final AuditService audit;
 
-    // ---------- исходные данные ----------
-
-    /** Строка заявки, которую нужно доставить. */
     static class Line {
         int id;
         int stationId;
         int productId;
         String productName;
         int tankNumber;
-        double min;     // сколько минимум осталось доставить
-        double max;     // сколько максимум можно доставить
-        double target;  // желаемый объём
+        double min;
+        double max;
+        double target;
         boolean needsPump;
         OffsetDateTime windowStart;
         OffsetDateTime windowEnd;
@@ -93,10 +72,9 @@ public class PlannerService {
         int number;
         double capacity;
         Set<Integer> products = new HashSet<>();
-        List<double[]> loadRules = new ArrayList<>(); // допустимые интервалы объёма загрузки
-        // состояние распределения
+        List<double[]> loadRules = new ArrayList<>();
         Integer productId;
-        List<double[]> parts = new ArrayList<>();     // {индекс строки, объём}
+        List<double[]> parts = new ArrayList<>();
 
         double load() {
             return parts.stream().mapToDouble(p -> p[1]).sum();
@@ -117,7 +95,6 @@ public class PlannerService {
             return false;
         }
 
-        /** Наибольший допустимый объём загрузки, не превышающий limit; 0 — если такого нет. */
         double largestAllowed(double limit) {
             limit = Math.min(limit, capacity);
             if (loadRules.isEmpty()) {
@@ -133,7 +110,6 @@ public class PlannerService {
             return best;
         }
 
-        /** Наименьший допустимый объём загрузки не меньше limit; 0 — если такого нет. */
         double smallestAllowedFrom(double limit) {
             if (loadRules.isEmpty()) {
                 return limit <= capacity ? limit : 0;
@@ -157,11 +133,8 @@ public class PlannerService {
         List<Comp> comps = new ArrayList<>();
     }
 
-    /** Расписание посещения АЗС. */
     record Route(List<Integer> stations, List<OffsetDateTime> serviceStarts, OffsetDateTime end) {
     }
-
-    // ---------- точка входа ----------
 
     public PlanResultDto plan(CurrentUser user, PlanInput dto) {
         if (dto.requestIds() == null || dto.requestIds().isEmpty()) {
@@ -203,7 +176,7 @@ public class PlannerService {
                 if (!allocate(truck, ordered)) {
                     reasons.add("Бензовоз " + truck.regNumber + ": топливо не распределяется по отсекам "
                             + "(вместимость, разрешённые продукты или допустимые объёмы загрузки)");
-                    break; // от порядка АЗС распределение не зависит
+                    break;
                 }
                 Integer driverId = pickDriver(dto.driverId(), dto.start(), route.end());
                 if (driverId == null) {
@@ -225,8 +198,6 @@ public class PlannerService {
                 reasons.stream().distinct().toList());
     }
 
-    // ---------- загрузка данных ----------
-
     private List<Line> loadLines(List<Integer> requestIds, List<String> reasons) {
         List<Line> result = new ArrayList<>();
         for (Integer requestId : requestIds) {
@@ -241,7 +212,7 @@ public class PlannerService {
                 double min = Math.max(row.getMinVolume().doubleValue() - done, 0);
                 double max = row.getMaxVolume().doubleValue() - done;
                 if (min <= 0) {
-                    continue; // минимальная потребность по строке уже обеспечена
+                    continue;
                 }
                 Tank tank = tanks.findById(row.getTankId()).orElseThrow();
                 double tankAvailable = tank.getAvailableVolume().doubleValue();
@@ -316,7 +287,6 @@ public class PlannerService {
         return p;
     }
 
-    /** Кандидаты — бензовозы, которые функция available_trucks считает свободными на время рейса. */
     private List<Truck> loadTrucks(PlanInput dto, OffsetDateTime end, List<String> reasons) {
         List<Integer> ids = trucks.findAvailableIds(dto.start(), end);
         if (dto.truckId() != null) {
@@ -350,12 +320,9 @@ public class PlannerService {
         return result;
     }
 
-    // ---------- маршрут ----------
-
     private List<Route> buildRoutes(Point depot, Map<Integer, Point> stations, List<Line> lines,
                                     OffsetDateTime start, List<String> reasons) {
         List<Integer> ids = new ArrayList<>(stations.keySet());
-        // АЗС упорядочиваются по началу окна приёма; при небольшом числе АЗС перебираются все порядки
         ids.sort(Comparator.comparing(id -> earliestWindow(lines, id)));
         List<List<Integer>> orders = new ArrayList<>();
         if (ids.size() <= 6) {
@@ -424,7 +391,6 @@ public class PlannerService {
                 .min(OffsetDateTime::compareTo).orElseThrow();
     }
 
-    /** Время переезда по расстоянию между координатами с коэффициентом извилистости дорог. */
     static long travelMinutes(Point a, Point b) {
         double r = 6371;
         double dLat = Math.toRadians(b.lat - a.lat);
@@ -446,9 +412,6 @@ public class PlannerService {
         return String.join(" → ", route.stations().stream().map(id -> stations.get(id).name).toList());
     }
 
-    // ---------- распределение по отсекам ----------
-
-    /** Перебор с возвратом: каждой строке подбирается набор отсеков. */
     boolean allocate(Truck truck, List<Line> lines) {
         for (Comp c : truck.comps) {
             c.productId = null;
@@ -488,10 +451,6 @@ public class PlannerService {
         return false;
     }
 
-    /**
-     * Варианты набора отсеков для строки: один, два или три свободных отсека с разрешённым продуктом;
-     * при измерительной системе — также уже занятый тем же продуктом отсек (дозированный отпуск).
-     */
     private List<List<Comp>> options(Truck truck, Line line) {
         List<Comp> free = truck.comps.stream()
                 .filter(c -> c.productId == null && c.products.contains(line.productId))
@@ -525,7 +484,6 @@ public class PlannerService {
         return result;
     }
 
-    /** Делит желаемый объём строки между отсеками набора; null — если допустимого деления нет. */
     private static double[] split(List<Comp> option, Line line) {
         double[] volumes = new double[option.size()];
         double rest = line.target;
@@ -558,8 +516,6 @@ public class PlannerService {
         return volumes;
     }
 
-    // ---------- проверка кандидата в БД ----------
-
     private Integer pickDriver(Integer requested, OffsetDateTime from, OffsetDateTime to) {
         List<Integer> free = users.findFreeDriverIds(from, to);
         if (requested != null) {
@@ -571,10 +527,6 @@ public class PlannerService {
     record Attempt(Integer tripId, String problem) {
     }
 
-    /**
-     * Записывает кандидата черновиком рейса и проверяет функцией check_trip_plan.
-     * Если план допустим, транзакция фиксируется и возвращается id рейса, иначе — откат и текст нарушений.
-     */
     private Attempt tryCandidate(CurrentUser user, PlanInput dto, Truck truck, int driverId, Route route,
                                 List<Line> lines) {
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
@@ -620,7 +572,6 @@ public class PlannerService {
                         deliveries.save(delivery);
                     }
                 }
-                // итоговая проверка кандидата — функцией check_trip_plan этапа 2
                 List<String> violations = trips.checkTripPlan(tripId).stream()
                         .map(v -> v.ruleCode() + ": " + v.details()).toList();
                 if (!violations.isEmpty()) {

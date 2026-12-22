@@ -9,7 +9,6 @@ import ru.itmo.fuel.entity.CompartmentLoad;
 import java.math.BigDecimal;
 import java.util.List;
 
-/** Загрузка отсеков в рейсах. */
 public interface CompartmentLoadRepository extends JpaRepository<CompartmentLoad, Integer> {
 
     List<CompartmentLoad> findByTripId(Integer tripId);

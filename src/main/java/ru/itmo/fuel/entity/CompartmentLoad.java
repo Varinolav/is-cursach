@@ -7,7 +7,6 @@ import org.hibernate.annotations.DynamicInsert;
 
 import java.math.BigDecimal;
 
-/** Загрузка отсека в рейсе: продукт, режим слива, плановый, фактический и текущий объём. */
 @Getter
 @Setter
 @Entity

@@ -7,7 +7,6 @@ import org.hibernate.annotations.DynamicInsert;
 
 import java.time.OffsetDateTime;
 
-/** Отклонение от плана рейса и решение диспетчера по нему. */
 @Getter
 @Setter
 @Entity

@@ -8,7 +8,6 @@ import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.Map;
 
-/** Нефтебаза. */
 @Getter
 @Setter
 @Entity
@@ -23,7 +22,6 @@ public class Depot {
     private BigDecimal latitude;
     private BigDecimal longitude;
 
-    /** Запас продуктов на нефтебазе (таблица depot_product): код продукта → доступный объём, л. */
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "depot_product", joinColumns = @JoinColumn(name = "depot_id"))
     @MapKeyColumn(name = "product_id")

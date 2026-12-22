@@ -8,7 +8,6 @@ import org.hibernate.annotations.DynamicInsert;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 
-/** Поставка по строке заявки из отсека рейса на остановке. */
 @Getter
 @Setter
 @Entity

@@ -10,7 +10,6 @@ import org.hibernate.type.SqlTypes;
 import java.time.OffsetDateTime;
 import java.util.Map;
 
-/** Запись журнала операций; создаётся только триггером log_change, приложение её читает. */
 @Getter
 @Setter
 @Entity
@@ -25,7 +24,6 @@ public class OperationLog {
     private String entityType;
     private Long entityId;
 
-    /** Состояние записи после изменения (jsonb). */
     @JdbcTypeCode(SqlTypes.JSON)
     private Map<String, Object> details;
 }

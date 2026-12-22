@@ -1,5 +1,3 @@
-// Резервуары АЗС (замер оператором, FR-07; справочник администратора) и нефтебазы с запасами продуктов.
-
 import {
   h, icon, get, put, session, role, modal, toast,
   L, n, dec, dt, numOrNull, pageHead, panel, table, field, input, facts, dataTable, segmented, navigate,
@@ -7,8 +5,6 @@ import {
 } from '../core.js';
 import { productLabel, productColor, tankGauge } from '../viz.js';
 import { recordDialog } from './catalog.js';
-
-// ---------- Резервуары ----------
 
 export async function tanksPage({ query, rerender }) {
   const [tanksAll, stations, products] = await Promise.all([get('/tanks'), get('/stations'), get('/products')]);
@@ -48,7 +44,6 @@ export async function tanksPage({ query, rerender }) {
     } : null,
   ].filter(Boolean);
 
-  // резервуары одной АЗС идут подряд под её названием
   const sorted = [...tanks].sort((a, b) => stationName(a).localeCompare(stationName(b), 'ru', { numeric: true })
     || a.station_id - b.station_id || a.number - b.number);
   const present = products.filter(p => tanks.some(t => t.product_id === p.id));
@@ -106,8 +101,6 @@ function measureDialog(t, productName, rerender) {
   });
 }
 
-// ---------- Нефтебазы ----------
-
 export async function depotsPage({ rerender }) {
   const [depots, products] = await Promise.all([get('/depots'), get('/products')]);
   const admin = role('admin');
@@ -149,7 +142,6 @@ export async function depotsPage({ rerender }) {
       ], stock, { empty: 'Запасов нет' }));
   };
 
-  // при большом числе нефтебаз — поиск и показ порциями
   const find = matcher(ordered, d => [d.name, d.address].join(' '));
   const box = h('div.page-list');
   const draw = q => {

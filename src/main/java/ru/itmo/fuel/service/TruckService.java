@@ -14,7 +14,6 @@ import ru.itmo.fuel.repository.TruckRepository;
 import java.time.OffsetDateTime;
 import java.util.List;
 
-/** Бензовозы и их параметры: машина и параметры сохраняются в одной транзакции. */
 @Service
 @RequiredArgsConstructor
 public class TruckService {
@@ -25,7 +24,6 @@ public class TruckService {
         return trucks.findAllDtos();
     }
 
-    /** Бензовозы, свободные в интервале времени (функция available_trucks, FR-16). */
     public List<AvailableTruckDto> available(OffsetDateTime from, OffsetDateTime to) {
         return trucks.findAvailable(from, to);
     }

@@ -11,7 +11,6 @@ import ru.itmo.fuel.service.TruckService;
 import java.time.OffsetDateTime;
 import java.util.List;
 
-/** Бензовозы вместе с параметрами; изменение — администратору (FR-03). */
 @RestController
 @RequestMapping("/api/trucks")
 @RequiredArgsConstructor
@@ -23,7 +22,6 @@ public class TruckController {
         return trucks.list();
     }
 
-    /** Бензовозы, свободные в интервале времени (функция available_trucks, FR-16). */
     @GetMapping("/available")
     public List<AvailableTruckDto> available(@RequestParam OffsetDateTime from, @RequestParam OffsetDateTime to) {
         return trucks.available(from, to);

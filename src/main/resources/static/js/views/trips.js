@@ -1,5 +1,3 @@
-// Рейсы: планирование (UC-01) и исполнение с приёмкой топлива (UC-02).
-
 import {
   h, icon, get, post, put, session, role, navigate, act, toast, modal, confirmAction, errorCallout,
   L, n, kg, dt, span, plural, shortName, limited, dataTable, clip, toLocalInput, fromLocalInput, dayAt, numOrNull,
@@ -9,8 +7,6 @@ import {
 import { productLabel, truckDiagram, truckLegend, routeStrip, compartmentsOf } from '../viz.js';
 
 const ACTIVE = ['approved', 'loading', 'ready', 'in_progress', 'suspended'];
-
-// ---------- Список ----------
 
 export async function tripsPage({ query }) {
   const all = await get('/trips');
@@ -62,8 +58,6 @@ export async function tripsPage({ query }) {
     }),
   ];
 }
-
-// ---------- Планирование ----------
 
 export async function planPage({ query }) {
   const [requests, depots, trucks, drivers] = await Promise.all([
@@ -179,8 +173,6 @@ export async function planPage({ query }) {
   ];
 }
 
-// ---------- Карточка рейса ----------
-
 export async function tripPage({ params, rerender }) {
   const id = params[0];
   const [t, compartments] = await Promise.all([get(`/trips/${id}`), get('/compartments')]);
@@ -190,7 +182,6 @@ export async function tripPage({ params, rerender }) {
   const actions = [];
   const redo = () => rerender();
 
-  // --- действия по роли ---
   if (role('dispatcher')) {
     if (st === 'draft') {
       actions.push(h('button.btn.primary', {
@@ -232,7 +223,6 @@ export async function tripPage({ params, rerender }) {
     actions.unshift(h('button.btn', { type: 'button', onclick: () => deviationDialog(t, redo) }, icon('alert'), 'Сообщить об отклонении'));
   }
 
-  // --- цистерна ---
   const comps = compartmentsOf(t, compartments);
   const sum = (k) => t.loads.reduce((s, l) => s + Number(l[k] || 0), 0);
   const anyActual = t.loads.some(l => l.actual_volume != null);
@@ -246,7 +236,6 @@ export async function tripPage({ params, rerender }) {
       stat('Вместимость', L(comps.reduce((s, c) => s + Number(c.capacity || 0), 0)))),
     h('div.truck-panel', truckDiagram(comps), truckLegend(comps)));
 
-  // --- загрузка ---
   const editLoads = role('depot_operator') && st === 'loading';
   const loadCols = [
     { label: 'Отсек', render: l => h('span.id', `№ ${l.compartment_number}`) },
@@ -260,11 +249,9 @@ export async function tripPage({ params, rerender }) {
     { label: 'Сейчас', cls: 'r', render: l => h('span.num', L(l.current_volume)) },
   ];
 
-  // --- маршрут ---
   const routePanel = panel('Маршрут', `${t.stops.length} ${plural(t.stops.length, 'остановка', 'остановки', 'остановок')}`,
     t.stops.length ? t.stops.map(s => stopBlock(t, s, u, running, redo)) : h('div.panel-empty', 'Остановок нет'));
 
-  // --- сбоку ---
   const info = panel('Сведения', null, h('div.panel-body', facts([
     ['Масса', h('span.num', `${n(t.curb_mass)} – ${kg(t.max_gross_mass)}`)],
     ['Оснащение', t.has_pump || t.has_meter
@@ -304,16 +291,11 @@ export async function tripPage({ params, rerender }) {
   ];
 }
 
-/**
- * Полоса маршрута в списке. В строке списка нет отметок о прибытии, поэтому для рейсов
- * в пути пройденные АЗС уточняются по карточке рейса.
- */
 function listStrip(t) {
   const stations = String(t.route || '').split('→').map(x => x.trim()).filter(Boolean);
   const done = t.status === 'completed' ? stations.length + 1 : (t.actual_start ? 1 : 0);
   const box = h('div', routeStrip(t.depot_name, stations, done));
   if (['in_progress', 'suspended'].includes(t.status)) {
-    // к моменту запроса строка уже на экране; если её успели пролистать, запрос не нужен
     setTimeout(() => limited(() => (box.isConnected ? get(`/trips/${t.id}`) : Promise.reject()))
       .then(full => box.replaceChildren(routeStrip(t.depot_name, stations, 1 + full.stops.filter(s => s.actual_arrival).length)))
       .catch(() => {}), 50);
@@ -338,7 +320,6 @@ function stopBlock(t, s, u, running, redo) {
   const arrived = !!s.actual_arrival;
   const myStation = role('station_operator') && s.station_id === u.station_id;
   const driver = role('driver');
-  // колонка действий появляется сразу у всех остановок, если действие есть хотя бы в одной
   const ctx = { myStation, driver, running, redo };
   const hasActions = t.stops.some(x => x.deliveries.some(d =>
     deliveryAction(t, d, { ...ctx, myStation: role('station_operator') && x.station_id === u.station_id })));
@@ -449,7 +430,6 @@ function completeDialog(t, redo) {
   });
 }
 
-/** Регистрация отклонения участником рейса (FR-26). */
 export function deviationDialog(t, redo, deliveryId) {
   const u = session.user;
   const type = select(Object.entries(DEVIATION_TYPE).map(([value, label]) => ({ value, label })), 'insufficient_space');

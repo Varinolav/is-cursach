@@ -8,7 +8,6 @@ import ru.itmo.fuel.service.CatalogService;
 
 import java.util.List;
 
-/** АЗС. Просмотр — всем вошедшим пользователям, изменение — администратору (FR-03). */
 @RestController
 @RequestMapping("/api/stations")
 @RequiredArgsConstructor

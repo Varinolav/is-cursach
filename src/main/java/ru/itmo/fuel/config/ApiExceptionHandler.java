@@ -11,10 +11,6 @@ import ru.itmo.fuel.service.BusinessException;
 
 import java.util.Map;
 
-/**
- * Преобразует ошибки в ответ {"message": "..."}.
- * Сообщения триггеров и процедур PostgreSQL (RAISE EXCEPTION) передаются пользователю как есть.
- */
 @RestControllerAdvice
 public class ApiExceptionHandler {
 

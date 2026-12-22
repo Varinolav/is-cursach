@@ -11,10 +11,7 @@ import ru.itmo.fuel.entity.Delivery;
 import java.math.BigDecimal;
 import java.util.List;
 
-/** Поставки. Вызывает процедуры admit_discharge и accept_delivery этапа 2. */
 public interface DeliveryRepository extends JpaRepository<Delivery, Integer> {
-
-    // ---------- процедуры PL/pgSQL ----------
 
     @Modifying
     @Query(value = "CALL admit_discharge(:deliveryId)", nativeQuery = true)
@@ -23,8 +20,6 @@ public interface DeliveryRepository extends JpaRepository<Delivery, Integer> {
     @Modifying
     @Query(value = "CALL accept_delivery(:deliveryId, :volume)", nativeQuery = true)
     void acceptDelivery(int deliveryId, BigDecimal volume);
-
-    // ---------- чтение ----------
 
     @Query("""
             SELECT new ru.itmo.fuel.dto.DeliveryDto(d.id, d.status, d.plannedVolume, d.dispensedVolume,
@@ -37,7 +32,6 @@ public interface DeliveryRepository extends JpaRepository<Delivery, Integer> {
             WHERE d.stopId = :stopId ORDER BY d.id""")
     List<DeliveryDto> findDtosByStop(int stopId);
 
-    /** Поставки рейса по порядку остановок — оставшийся план после решения по отклонению. */
     @Query("""
             SELECT new ru.itmo.fuel.dto.PreviewDeliveryDto(d.id, d.status, d.plannedVolume, s.seqNo, st.name,
                    c.number)
@@ -59,13 +53,10 @@ public interface DeliveryRepository extends JpaRepository<Delivery, Integer> {
             JOIN RequestLine rl ON rl.id = d.requestLineId WHERE s.tripId = :tripId""")
     List<Integer> findRequestIdsByTrip(int tripId);
 
-    /** Объём по строке заявки, который уже принят или запланирован в действующих рейсах. */
     @Query("""
             SELECT coalesce(sum(coalesce(d.acceptedVolume, d.plannedVolume)), 0) FROM Delivery d
             WHERE d.requestLineId = :requestLineId AND d.status NOT IN ('cancelled', 'rejected')""")
     BigDecimal sumDoneOrPlanned(int requestLineId);
-
-    // ---------- изменения состояния ----------
 
     @Modifying
     @Query(value = "UPDATE delivery SET status = 'arrived' WHERE stop_id = :stopId AND status = 'planned'",

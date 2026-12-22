@@ -6,7 +6,6 @@ import lombok.Setter;
 
 import java.math.BigDecimal;
 
-/** Ось или группа осей бензовоза. */
 @Getter
 @Setter
 @Entity

@@ -1,5 +1,3 @@
-// Вход, оболочка с навигацией по роли и маршрутизация по hash.
-
 import { h, icon, api, session, basicToken, setUnauthorizedHandler, ROLE, field, input, errorCallout, svgNode, resetLists } from './core.js';
 import { todayPage } from './views/today.js';
 import { requestsPage, requestPage, requestFormPage } from './views/requests.js';
@@ -57,8 +55,6 @@ function home() {
   return r === 'depot_operator' || r === 'driver' ? '#/trips' : '#/requests';
 }
 
-// ---------- Вход ----------
-
 const DEMO = [
   ['dispatch1', 'Диспетчер'],
   ['station1', 'Оператор АЗС № 1'],
@@ -68,7 +64,6 @@ const DEMO = [
 ];
 
 function brandMark() {
-  // уровень топлива в цистерне, вид с торца
   return svgNode('<svg class="brand-mark" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" rx="5" fill="#e0861a"/><circle cx="10" cy="10" r="5.6" fill="none" stroke="#1d1306" stroke-width="1.5"/><path d="M4.49 11A5.6 5.6 0 0 0 15.51 11Z" fill="#1d1306"/></svg>');
 }
 
@@ -113,8 +108,6 @@ function renderLogin(message) {
   login.focus();
 }
 
-// ---------- Оболочка ----------
-
 let mainEl = null;
 let navEl = null;
 
@@ -153,8 +146,6 @@ setUnauthorizedHandler(() => {
   renderLogin('Сеанс завершён, войдите снова');
 });
 
-// ---------- Маршрутизация ----------
-
 let routeSeq = 0;
 
 async function route(soft = false) {
@@ -190,8 +181,6 @@ async function route(soft = false) {
 }
 
 window.addEventListener('hashchange', () => route());
-
-// ---------- Старт ----------
 
 (async function start() {
   if (session.token) {

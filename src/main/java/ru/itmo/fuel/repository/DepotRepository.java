@@ -7,10 +7,8 @@ import ru.itmo.fuel.entity.Depot;
 
 import java.math.BigDecimal;
 
-/** Нефтебазы и запасы продуктов на них. */
 public interface DepotRepository extends JpaRepository<Depot, Integer> {
 
-    /** Списание загруженного топлива с запаса нефтебазы; 0 — запаса не хватает. */
     @Modifying
     @Query(value = """
             UPDATE depot_product SET available_volume = available_volume - :volume

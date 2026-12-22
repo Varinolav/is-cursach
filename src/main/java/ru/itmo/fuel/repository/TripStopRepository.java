@@ -8,7 +8,6 @@ import ru.itmo.fuel.entity.TripStop;
 
 import java.util.List;
 
-/** Остановки рейсов на АЗС. */
 public interface TripStopRepository extends JpaRepository<TripStop, Integer> {
 
     @Query("""
@@ -20,7 +19,6 @@ public interface TripStopRepository extends JpaRepository<TripStop, Integer> {
 
     boolean existsByTripIdAndStationId(Integer tripId, Integer stationId);
 
-    /** Предыдущие остановки рейса, на которых слив ещё не завершён (поставки до замера). */
     @Query(value = """
             SELECT prev.seq_no || '. ' || st.name
             FROM trip_stop cur JOIN trip_stop prev ON prev.trip_id = cur.trip_id AND prev.seq_no < cur.seq_no

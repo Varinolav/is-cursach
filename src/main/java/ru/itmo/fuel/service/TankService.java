@@ -13,7 +13,6 @@ import ru.itmo.fuel.security.CurrentUser;
 import java.time.OffsetDateTime;
 import java.util.List;
 
-/** Резервуары АЗС: справочник администратора и регистрация замера оператором АЗС (FR-07). */
 @Service
 @RequiredArgsConstructor
 public class TankService {
@@ -42,7 +41,6 @@ public class TankService {
         tanks.flush();
     }
 
-    /** Оператор АЗС регистрирует текущий остаток и доступный объём приёма своего резервуара. */
     @Transactional
     public TankDto measure(CurrentUser user, int id, MeasurementInput m) {
         Tank tank = load(id);

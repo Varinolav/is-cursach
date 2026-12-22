@@ -6,7 +6,6 @@ import lombok.Setter;
 
 import java.math.BigDecimal;
 
-/** Допустимое заполнение отсека (purpose: loading — при загрузке, transit — в пути). */
 @Getter
 @Setter
 @Entity

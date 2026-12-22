@@ -1,10 +1,3 @@
-/* Доставка нефтепродуктов — интерфейс.
-   Светлое рабочее поле, один сигнальный акцент (янтарь, цвет топлива).
-   Цвет продуктов — только в схемах уровней. Сквозной мотив — мерная шкала и уровень заполнения:
-   логотип, метки состояний, цистерны, резервуары.
-   Отступы — по сетке 4px. Раскладки перестраиваются по ширине рабочей области (@container page).
-   Интерфейс рассчитан на экраны от 1024px, мобильная версия не поддерживается. */
-
 :root {
   --bg: #f5f5f4;
   --surface: #ffffff;
@@ -70,7 +63,6 @@ h1, h2, h3, p { margin: 0; }
 
 ul, ol { list-style: none; margin: 0; padding: 0; }
 
-/* величины — основной шрифт с табличными цифрами; моноширинный — только для номеров машин, логинов и кодов */
 .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mono { font-family: var(--mono); }
 
@@ -94,8 +86,6 @@ svg.icon {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-
-/* ---------- Оболочка ---------- */
 
 .shell {
   display: grid;
@@ -174,7 +164,6 @@ svg.icon {
   animation: enter var(--enter) var(--ease) both;
 }
 
-/* экран-список занимает высоту окна: прокручивается только таблица, шапка и листание всегда на виду */
 .page:has(> .list-panel) {
   display: flex;
   flex-direction: column;
@@ -187,8 +176,6 @@ svg.icon {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
 }
-
-/* ---------- Заголовок страницы ---------- */
 
 .back {
   display: inline-flex;
@@ -231,8 +218,6 @@ svg.icon {
 .sep { margin: 0 8px; color: var(--text-3); }
 
 .actions { display: flex; align-items: center; gap: 8px; flex: none; }
-
-/* ---------- Кнопки ---------- */
 
 .btn {
   display: inline-flex;
@@ -279,8 +264,6 @@ svg.icon {
 .btn.sm.icon-only { width: 28px; }
 .btn.wide { width: 100%; }
 
-/* ---------- Панели и раскладки ---------- */
-
 .panel {
   min-width: 0;
   background: var(--surface);
@@ -306,7 +289,6 @@ svg.icon {
 
 .panel-empty { padding: 32px 20px; color: var(--text-3); text-align: center; }
 
-/* вертикальный ритм страницы: одинаковый шаг между любыми блоками */
 .page > .panel + .panel, .page > .panel + .grid, .page > .grid + .panel, .page > .grid + .grid,
 .page > .callout + *, .page > .panel + .stack, .page > .stack + .grid { margin-top: 20px; }
 
@@ -320,8 +302,6 @@ svg.icon {
 .sticky { position: sticky; top: 28px; }
 
 .show-more { display: flex; justify-content: center; margin-top: 20px; }
-
-/* ---------- Сведения ---------- */
 
 .facts { display: grid; gap: 12px; margin: 0; }
 .facts div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; }
@@ -342,8 +322,6 @@ svg.icon {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-
-/* ---------- Таблицы ---------- */
 
 .table-wrap { overflow-x: auto; }
 
@@ -388,7 +366,6 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; }
 .table tbody tr.selected td { background: var(--accent-soft); }
 .table tbody tr:focus-visible { outline-offset: -2px; }
 
-/* строка группы (АЗС в списке резервуаров) остаётся под шапкой, пока видны её записи */
 .table tr.group td {
   position: sticky;
   top: 36px;
@@ -425,8 +402,6 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; }
 .grid .table .clip { max-width: 176px; }
 
 .id { font-variant-numeric: tabular-nums; color: var(--text-2); white-space: nowrap; }
-
-/* ---------- Список на всю высоту ---------- */
 
 .list-panel { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
 .list-panel .table-wrap { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
@@ -474,8 +449,6 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; }
   background: var(--accent-soft);
 }
 
-/* ---------- Состояния: метка показывает, насколько дело продвинулось ---------- */
-
 .status { --tone: var(--text-3); --lvl: 100%; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 
 .status::before {
@@ -511,8 +484,6 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; }
   white-space: nowrap;
 }
 
-/* ---------- Переключатель ---------- */
-
 .segmented {
   display: inline-flex;
   flex-wrap: wrap;
@@ -538,8 +509,6 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; }
 .segmented button:hover { color: var(--text); }
 .segmented button.on { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(24, 25, 26, 0.05); }
 .segmented .n { margin-left: 4px; font-variant-numeric: tabular-nums; color: var(--text-3); }
-
-/* ---------- Формы ---------- */
 
 .form { display: grid; gap: 16px; }
 .form-row { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -599,7 +568,6 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; }
 .pairs { display: grid; gap: 8px; }
 .pair { display: grid; grid-template-columns: minmax(0, 1fr) 140px 36px; gap: 8px; }
 
-/* строки заявки */
 .lines { display: grid; }
 .line-card { padding: 20px; }
 .line-card + .line-card { border-top: 1px solid var(--line); }
@@ -618,8 +586,6 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; }
 
 .form-foot { display: flex; justify-content: flex-end; gap: 8px; }
 
-/* ---------- Сообщения ---------- */
-
 .callout { padding: 12px 16px; border-radius: var(--r-control); background: var(--surface-3); color: var(--text-2); }
 .callout strong { display: block; color: var(--text); font-weight: 500; }
 .callout ul { list-style: disc; margin: 8px 0 0; padding-left: 20px; }
@@ -630,8 +596,6 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; }
 .callout.warn strong { color: var(--warn); }
 .callout.ok { background: var(--ok-soft); }
 .callout.ok strong { color: var(--ok); }
-
-/* ---------- Остановки рейса ---------- */
 
 .stop { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; padding: 16px 20px 20px; }
 .stop + .stop { border-top: 1px solid var(--line); }
@@ -658,17 +622,13 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; }
 .deliveries .table th:first-child, .deliveries .table td:first-child { padding-left: 12px; }
 .deliveries .table th:last-child, .deliveries .table td:last-child { padding-right: 12px; }
 
-/* «отсек → резервуар» переносится, если колонка узкая */
 .deliveries td .muted { white-space: normal; }
 
-/* одинаковые колонки у всех остановок рейса, чтобы объёмы стояли друг под другом */
 .stop .deliveries table { table-layout: fixed; min-width: 640px; }
 .stop.has-actions .deliveries table { min-width: 800px; }
 .stop .deliveries th:nth-child(1) { width: 32%; }
 .stop .deliveries th:nth-child(5) { width: 176px; }
 .stop .deliveries th:nth-child(6) { width: 152px; }
-
-/* ---------- Мерная шкала (сквозной мотив) ---------- */
 
 .gauge { display: grid; gap: 4px; min-width: 160px; }
 
@@ -695,8 +655,6 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; }
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- Схема бензовоза ---------- */
-
 .truck-panel { padding: 20px 20px 16px; }
 .truck-svg { display: block; width: 100%; max-width: 960px; height: auto; margin: 0 auto; }
 .truck-svg text { font-family: var(--font); font-variant-numeric: tabular-nums; }
@@ -706,7 +664,6 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; }
 .legend .plan-line { width: 16px; border-top: 1.5px dashed var(--text); }
 .toolbar .legend { margin: 0; }
 
-/* мини-цистерна: отсеки по вместимости, уровень — объём, цвет — продукт */
 .tanker {
   display: flex;
   height: 36px;
@@ -720,8 +677,6 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; }
 .tanker span + span { border-left: 1px solid var(--text-3); }
 .tanker i { position: absolute; left: 0; right: 0; bottom: 0; }
 .tanker .plan { border-top: 1.5px dashed var(--text); opacity: 0.32; }
-
-/* ---------- Полоса маршрута ---------- */
 
 .route-strip { display: flex; align-items: center; min-width: 0; font-size: 13px; color: var(--text-2); white-space: nowrap; }
 .route-strip .node { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
@@ -743,8 +698,6 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; }
 .route-strip .seg { flex: 0 0 20px; margin: 0 8px; border-top: 1.5px dashed var(--line-strong); }
 .route-strip .seg.done { border-top: 2px solid var(--accent); }
 .route-strip .more { color: var(--text-3); }
-
-/* ---------- История ---------- */
 
 .timeline { padding: 16px 20px; }
 
@@ -770,8 +723,6 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; }
 .timeline time { font-size: 12px; color: var(--text-3); text-align: right; font-variant-numeric: tabular-nums; }
 .timeline .who { font-size: 13px; color: var(--text-3); flex: none; }
 .timeline-more { padding: 12px 20px 0; }
-
-/* ---------- Сегодня ---------- */
 
 .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .metric { display: grid; align-content: start; padding: 16px 20px; transition: background-color var(--fast) var(--ease); }
@@ -856,8 +807,6 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; }
 .feed-label { padding: 12px 20px 0; font-size: 13px; color: var(--text-3); }
 .feed-label.late { color: var(--bad); }
 
-/* ---------- Вход ---------- */
-
 .login { display: grid; place-items: center; min-height: 100vh; padding: 40px; background: var(--surface); }
 .login-box { width: 360px; }
 .login-box .brand { padding: 0; margin-bottom: 40px; }
@@ -886,8 +835,6 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; }
 .demo-list button:hover { background: var(--surface-2); color: var(--text); }
 .demo-list .mono { font-size: 13px; }
 
-/* ---------- Окна ---------- */
-
 dialog.modal {
   width: min(560px, calc(100vw - 32px));
   max-height: calc(100vh - 64px);
@@ -911,8 +858,6 @@ dialog.modal::backdrop { background: rgba(24, 25, 26, 0.32); }
 .modal-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: none; padding: 12px 20px; border-top: 1px solid var(--line); }
 .modal-foot .left { margin-right: auto; }
 
-/* ---------- Уведомления и состояния ---------- */
-
 .toasts { position: fixed; right: 24px; bottom: 24px; z-index: 50; display: grid; gap: 8px; justify-items: end; }
 
 .toast {
@@ -931,13 +876,10 @@ dialog.modal::backdrop { background: rgba(24, 25, 26, 0.32); }
 .loading { padding: 48px 0; color: var(--text-3); }
 .empty-page { padding: 64px 20px; text-align: center; color: var(--text-3); }
 
-/* ---------- Раскладка по ширине рабочей области ---------- */
-
 @container page (max-width: 1040px) {
   .grid.main-side { grid-template-columns: minmax(0, 1fr); }
   .grid.main-side > .stack.side { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; }
   .sticky { position: static; }
-  /* параметры рейса — над заявками, чтобы не искать их под длинным списком */
   .grid.main-side > .stack.plan-side.side { order: -1; gap: 12px; grid-template-columns: minmax(0, 1fr); }
   .plan-side .form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .board li {

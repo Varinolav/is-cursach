@@ -1,5 +1,3 @@
-// Урегулирование отклонений (UC-03): список, решение диспетчера с пересчётом плана, результат и закрытие.
-
 import {
   h, get, post, role, navigate, toast, errorCallout, act,
   L, dt, numOrNull, DEVIATION_STATUS, DEVIATION_TYPE, DECISION, TRIP_STATUS, DELIVERY_STATUS,

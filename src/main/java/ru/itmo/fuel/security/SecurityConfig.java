@@ -13,11 +13,6 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 
-/**
- * Аутентификация по логину и паролю (HTTP Basic), пароли хранятся как хеши BCrypt (NFR-05).
- * Все запросы /api/** требуют входа (FR-01); права на операции проверяются аннотациями
- * {@code @PreAuthorize} в контроллерах и проверками принадлежности объектов в сервисах (FR-02).
- */
 @Configuration
 @EnableMethodSecurity
 public class SecurityConfig {
@@ -29,7 +24,6 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll())
-                // 401 без заголовка WWW-Authenticate, чтобы браузер не показывал своё окно входа
                 .httpBasic(basic -> basic.authenticationEntryPoint(
                         (request, response, e) -> response.sendError(HttpServletResponse.SC_UNAUTHORIZED)));
         return http.build();

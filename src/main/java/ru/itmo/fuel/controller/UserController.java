@@ -10,14 +10,12 @@ import ru.itmo.fuel.service.UserService;
 
 import java.util.List;
 
-/** Вход и учётные записи: текущий пользователь (FR-01), управление пользователями и ролями (FR-04). */
 @RestController
 @RequestMapping("/api")
 @RequiredArgsConstructor
 public class UserController {
     private final UserService users;
 
-    /** Данные вошедшего пользователя; позволяет проверить логин и пароль. */
     @GetMapping("/auth/me")
     public CurrentUserDto me(@AuthenticationPrincipal CurrentUser user) {
         return users.me(user);
@@ -28,7 +26,6 @@ public class UserController {
         return users.roles();
     }
 
-    /** Список водителей — нужен диспетчеру при назначении рейса. */
     @GetMapping("/drivers")
     @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public List<DriverDto> drivers() {

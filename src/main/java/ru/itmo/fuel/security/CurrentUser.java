@@ -7,10 +7,6 @@ import org.springframework.security.core.userdetails.UserDetails;
 import java.util.Collection;
 import java.util.List;
 
-/**
- * Пользователь, вошедший в систему.
- * role — наименование роли из app_role: admin, dispatcher, station_operator, depot_operator, driver.
- */
 public record CurrentUser(Integer id, String login, String passwordHash, String fullName,
                           String role, Integer stationId, Integer depotId, boolean active)
         implements UserDetails {

@@ -9,17 +9,14 @@ import ru.itmo.fuel.entity.Deviation;
 import java.math.BigDecimal;
 import java.util.List;
 
-/** Отклонения. Вызывает процедуру resolve_deviation этапа 2. */
 public interface DeviationRepository extends JpaRepository<Deviation, Integer> {
 
-    /** Решение по отклонению: процедура перестраивает оставшуюся часть плана или отклоняет решение. */
     @Modifying
     @Query(value = """
             CALL resolve_deviation(:deviationId, CAST(:decision AS deviation_decision), CAST(:volume AS numeric))""",
             nativeQuery = true)
     void resolveDeviation(int deviationId, String decision, BigDecimal volume);
 
-    /** Все отклонения: сначала незакрытые, новые выше. */
     @Query("""
             SELECT new ru.itmo.fuel.dto.DeviationDto(dv.id, dv.tripId, dv.deliveryId, dv.type, dv.description,
                    dv.status, dv.decision, dv.result, dv.registeredAt, dv.decidedAt, dv.closedAt, t.status,

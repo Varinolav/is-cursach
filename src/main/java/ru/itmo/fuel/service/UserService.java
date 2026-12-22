@@ -13,7 +13,6 @@ import ru.itmo.fuel.security.CurrentUser;
 
 import java.util.List;
 
-/** Учётные записи и роли (FR-01, FR-04). */
 @Service
 @RequiredArgsConstructor
 public class UserService {
@@ -56,7 +55,6 @@ public class UserService {
         user.setLogin(dto.login());
         user.setFullName(dto.fullName());
         user.setRoleId(dto.roleId());
-        // привязка к АЗС / нефтебазе проверяется триггером trg_app_user_role_check
         user.setStationId(dto.stationId());
         user.setDepotId(dto.depotId());
         user.setActive(dto.active() == null || dto.active());

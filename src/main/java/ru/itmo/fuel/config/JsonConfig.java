@@ -10,7 +10,6 @@ import org.springframework.context.annotation.Configuration;
 
 import java.io.IOException;
 
-/** Значения перечислимых типов и jsonb PostgreSQL в ответах API передаются строкой. */
 @Configuration
 public class JsonConfig {
 

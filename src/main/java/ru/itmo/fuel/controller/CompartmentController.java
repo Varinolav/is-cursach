@@ -8,7 +8,6 @@ import ru.itmo.fuel.service.CatalogService;
 
 import java.util.List;
 
-/** Отсеки цистерн: разрешённые продукты и доли нагрузки на оси. Просмотр — всем вошедшим пользователям, изменение — администратору (FR-03). */
 @RestController
 @RequestMapping("/api/compartments")
 @RequiredArgsConstructor

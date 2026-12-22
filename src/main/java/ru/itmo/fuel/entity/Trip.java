@@ -7,12 +7,11 @@ import org.hibernate.annotations.DynamicInsert;
 
 import java.time.OffsetDateTime;
 
-/** Рейс бензовоза. Состояние рейса меняют бизнес-операции и процедуры БД этапа 2. */
 @Getter
 @Setter
 @Entity
 @Table(name = "trip")
-@DynamicInsert // незаполненные поля не попадают в INSERT — действуют значения по умолчанию из БД
+@DynamicInsert
 public class Trip {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

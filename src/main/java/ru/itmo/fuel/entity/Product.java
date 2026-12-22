@@ -6,7 +6,6 @@ import lombok.Setter;
 
 import java.math.BigDecimal;
 
-/** Вид нефтепродукта. */
 @Getter
 @Setter
 @Entity

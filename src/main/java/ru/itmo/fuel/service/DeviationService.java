@@ -20,10 +20,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
-/**
- * Отклонения (UC-03): регистрация участником (FR-26), предварительный пересчёт оставшегося плана,
- * решение диспетчера (FR-27, FR-28), регистрация результата и закрытие.
- */
 @Service
 @RequiredArgsConstructor
 public class DeviationService {
@@ -36,7 +32,6 @@ public class DeviationService {
     private final TripService trips;
     private final PlatformTransactionManager transactionManager;
 
-    /** Отклонения: диспетчер видит все, участники — только по своим рейсам. */
     public List<DeviationDto> list(CurrentUser user) {
         List<DeviationDto> all = deviations.findAllDtos();
         if (user.is(CurrentUser.DISPATCHER) || user.is(CurrentUser.ADMIN)) {
@@ -45,7 +40,6 @@ public class DeviationService {
         return all.stream().filter(dv -> trips.isParticipant(user, trips.trip(dv.tripId()))).toList();
     }
 
-    /** Регистрация отклонения; выполняемый рейс приостанавливается до решения диспетчера. */
     @Transactional
     public IdDto register(CurrentUser user, DeviationInput dto) {
         audit.setUser(user.id());
@@ -80,10 +74,6 @@ public class DeviationService {
         return new IdDto(id);
     }
 
-    /**
-     * Пересчёт оставшейся части плана для выбранного решения без сохранения:
-     * решение применяется процедурой resolve_deviation в транзакции, которая всегда откатывается.
-     */
     public PreviewDto preview(CurrentUser user, int id, DecisionInput dto) {
         Deviation deviation = load(id);
         validate(deviation, dto);
@@ -100,7 +90,6 @@ public class DeviationService {
         }
     }
 
-    /** Решение диспетчера; недопустимое решение отклоняется процедурой (альтернатива А1). */
     @Transactional
     public void decide(CurrentUser user, int id, DecisionInput dto) {
         audit.setUser(user.id());
@@ -108,13 +97,11 @@ public class DeviationService {
         validate(deviation, dto);
         deviations.resolveDeviation(id, dto.decision(), dto.volume());
         if (dto.decision().equals("cancel_delivery")) {
-            // без действующих поставок заявка не должна оставаться «в исполнении»
             requests.refreshAfterCancelledDelivery(deviation.getDeliveryId());
         }
         trips.resumeIfNoOpenDeviations(deviation.getTripId());
     }
 
-    /** Участник поставки (оператор нефтебазы, водитель, оператор АЗС) фиксирует результат выполнения решения. */
     @Transactional
     public void result(CurrentUser user, int id, String text) {
         audit.setUser(user.id());
@@ -132,7 +119,6 @@ public class DeviationService {
         deviations.setResult(id, text);
     }
 
-    /** Закрытие отклонения после проверки диспетчером результата и исполнения решения. */
     @Transactional
     public void close(CurrentUser user, int id) {
         audit.setUser(user.id());

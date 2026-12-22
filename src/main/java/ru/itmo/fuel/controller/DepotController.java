@@ -8,7 +8,6 @@ import ru.itmo.fuel.service.CatalogService;
 
 import java.util.List;
 
-/** Нефтебазы и запасы продуктов на них. Просмотр — всем вошедшим пользователям, изменение — администратору (FR-03). */
 @RestController
 @RequestMapping("/api/depots")
 @RequiredArgsConstructor

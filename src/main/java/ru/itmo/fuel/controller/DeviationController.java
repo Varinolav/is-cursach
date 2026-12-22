@@ -10,7 +10,6 @@ import ru.itmo.fuel.service.DeviationService;
 
 import java.util.List;
 
-/** Урегулирование отклонений (UC-03). */
 @RestController
 @RequestMapping("/api/deviations")
 @RequiredArgsConstructor

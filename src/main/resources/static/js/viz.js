@@ -1,6 +1,3 @@
-// Схемы уровней: цистерна бензовоза по отсекам и мерная шкала резервуара или строки заявки.
-// Цвет здесь означает продукт; остальной интерфейс нейтральный.
-
 import { h, svgNode, esc, n, L, time, day } from './core.js';
 
 const PRODUCT_COLORS = {
@@ -21,17 +18,10 @@ export function productLabel(name, id) {
   return h('span.product', h('span.swatch', { style: { background: productColor(name, id) } }), name || '—');
 }
 
-/**
- * Бензовоз в боковой проекции: седельный тягач 4×2 с кабиной над двигателем и трёхосный полуприцеп-цистерна.
- * Геометрия задана в миллиметрах по габаритам реальной техники и переводится в единицы viewBox одним масштабом.
- * Отсеки — по вместимости, № 1 у тягача. Заливка — объём в отсеке цветом продукта, пунктир — план, деления по 10 %.
- * comps: [{number, capacity, product, productId, fill, planned, label}]
- */
 let svgSeq = 0;
 
 export function truckDiagram(comps) {
   const uid = `tk${++svgSeq}`;
-  // масштаб: 16 000 мм ≈ 952 единицы; ось x — от заднего торца полуприцепа вперёд, y — от земли вверх
   const S = 0.0595, OX = 22, G = 266, W = 1000, H = 324;
   const X = mm => +(OX + mm * S).toFixed(2);
   const Y = mm => +(G - mm * S).toFixed(2);
@@ -42,15 +32,13 @@ export function truckDiagram(comps) {
   const INK = '#18191a', LINE = 'stroke="#18191a" stroke-opacity="0.55" stroke-width="1"';
   const DARK = '#2e3134', STEEL = '#4b4f54', MID = '#8b8f94', LIGHT = '#c4c7ca', BODY = '#e7e8ea';
 
-  // ---- размеры, мм ----
-  const R = 530;                                   // радиус шины
-  const trailerAxles = [2150, 3460, 4770];         // тридем, шаг 1310
-  const KING = 11250;                              // шкворень полуприцепа = центр седла
-  const DRIVE = 10750, FRONT = 14450;              // база тягача 3700
-  const T0 = 250, T1 = 12250, TB = 1300, TT = 3250, HEAD = 300; // цистерна
-  const FW = 1150;                                 // высота седла
+  const R = 530;
+  const trailerAxles = [2150, 3460, 4770];
+  const KING = 11250;
+  const DRIVE = 10750, FRONT = 14450;
+  const T0 = 250, T1 = 12250, TB = 1300, TT = 3250, HEAD = 300;
+  const FW = 1150;
 
-  // ---- отсеки: № 1 у тягача ----
   const ordered = [...comps].sort((a, b) => Number(b.number) - Number(a.number));
   const total = ordered.reduce((s, c) => s + Number(c.capacity || 0), 0) || 1;
   const ih = U(TT - TB), yBase = Y(TB);
@@ -79,11 +67,9 @@ export function truckDiagram(comps) {
       seams.push(`<line x1="${xs}" x2="${xs}" y1="${Y(TT)}" y2="${Y(TB)}" stroke="${INK}" stroke-opacity="0.38"/>`);
       posts.push(x);
     }
-    // горловина с крышкой
     hatches.push(rect(cx - 320, TT - 10, cx + 320, TT + 110, `rx="1.5" fill="${LIGHT}" ${LINE}`),
       rect(cx - 260, TT + 110, cx + 260, TT + 170, `rx="1" fill="${STEEL}"`));
     const volume = c.fill != null ? c.fill : c.planned;
-    // в узком отсеке подпись короче, чтобы соседние не наезжали друг на друга
     const cap = `${esc(n(c.capacity))} л`;
     const amount = volume == null ? cap : ws < 128 ? `${esc(n(volume))} л` : `${esc(n(volume))} / ${cap}`;
     const name = String(c.label ?? c.product ?? 'Пусто');
@@ -99,7 +85,6 @@ export function truckDiagram(comps) {
   const ry = U((TT - TB) / 2), rx = U(HEAD);
   const shell = `M${P(T0 + HEAD, TT)} H${X(T1 - HEAD)} A${rx} ${ry} 0 0 1 ${P(T1 - HEAD, TB)} H${X(T0 + HEAD)} A${rx} ${ry} 0 0 1 ${P(T0 + HEAD, TT)} Z`;
 
-  // ---- колесо: шина, диск, гайки, ступица ----
   const wheel = cx => {
     const c = `cx="${X(cx)}" cy="${Y(R)}"`;
     const nuts = Array.from({ length: 10 }, (_, k) => {
@@ -114,7 +99,6 @@ export function truckDiagram(comps) {
       <circle ${c} r="${U(55)}" fill="${STEEL}"/>`;
   };
 
-  // ---- кабина: нижний пояс (бампер, арка, ступени) и кузов кабины ----
   const ARCH = 640;
   const lower = `M${P(13250, 1280)} L${P(15700, 1280)} Q${P(15880, 1280)} ${P(15880, 1100)} L${P(15880, 520)} Q${P(15880, 430)} ${P(15790, 430)}
     L${P(FRONT + ARCH, 430)} L${P(FRONT + ARCH, R)} A${U(ARCH)} ${U(ARCH)} 0 0 0 ${P(FRONT - ARCH, R)} L${P(FRONT - ARCH, 430)}
@@ -227,10 +211,8 @@ export function truckDiagram(comps) {
 </svg>`);
 }
 
-/** Задняя ось тридема — для подвески за последним колесом. */
 function a0(axles) { return axles[axles.length - 1]; }
 
-/** Легенда к схеме цистерны: продукты и обозначения. */
 export function truckLegend(comps, { plan = true } = {}) {
   const seen = new Map();
   comps.forEach(c => { if (c.product && !seen.has(c.product)) seen.set(c.product, c.productId); });
@@ -239,9 +221,6 @@ export function truckLegend(comps, { plan = true } = {}) {
     plan ? h('span', h('span.plan-line'), 'план загрузки') : null);
 }
 
-/**
- * Мерная шкала резервуара: остаток (цвет продукта), объём, который можно принять (штриховка), деления по 10 %.
- */
 export function tankGauge({ capacity, current, available, product, productId }) {
   const cap = Number(capacity) || 1;
   const cur = Math.max(0, Number(current) || 0);
@@ -255,7 +234,6 @@ export function tankGauge({ capacity, current, available, product, productId }) 
     h('div.gauge-ticks'));
 }
 
-/** Исполнение строки заявки: принято (акцент), в работе (штриховка), отметка минимального объёма. */
 export function lineGauge({ min, max, accepted, inWork }) {
   const scale = Number(max) || 1;
   const pa = Math.min(100, (Number(accepted) || 0) / scale * 100);
@@ -269,7 +247,6 @@ export function lineGauge({ min, max, accepted, inWork }) {
     h('div.gauge-ticks'));
 }
 
-/** Отсеки бензовоза вместе с загрузкой рейса: пустые отсеки тоже видны. */
 export function compartmentsOf(t, compartments) {
   const own = compartments.filter(c => c.truck_id === t.truck_id).sort((a, b) => a.number - b.number);
   const loads = Object.fromEntries(t.loads.map(l => [l.compartment_number, l]));
@@ -278,13 +255,11 @@ export function compartmentsOf(t, compartments) {
     return {
       number: c.number, capacity: c.capacity, product: l?.product_name || null, productId: l?.product_id,
       planned: l?.planned_volume ?? null,
-      // до фактической загрузки в отсеке ничего нет: показываем только план
       fill: l && l.actual_volume != null ? (l.current_volume ?? l.actual_volume) : null,
     };
   });
 }
 
-/** Мини-цистерна для списков: отсек № 1 справа, у тягача, как на большой схеме. */
 export function tanker(comps) {
   const text = comps.map(c => `№ ${c.number}: ${c.product ? `${c.product}, ${c.fill != null ? L(c.fill) : `план ${L(c.planned)}`}` : 'пусто'}`);
   return h('div.tanker', { role: 'img', title: text.join('\n'), 'aria-label': text.join('; ') },
@@ -296,14 +271,9 @@ export function tanker(comps) {
     }));
 }
 
-/**
- * Какие точки длинного маршрута показать: нефтебаза, последняя пройденная, следующие и конечная.
- * Возвращает индексы и пропуски {gap: сколько скрыто}.
- */
 function visibleStops(total, done, max) {
   if (total <= max) return Array.from({ length: total }, (_, i) => i);
   const keep = new Set([0, total - 1]);
-  // при трёх точках в середине остаётся следующая, при большем числе — ещё и последняя пройденная
   for (let i = Math.min(Math.max(1, max > 3 ? done - 1 : done), total - 2); keep.size < max - 1 && i < total; i++) keep.add(i);
   for (let i = total - 2; keep.size < max - 1; i--) keep.add(i);
   const out = [];
@@ -318,7 +288,6 @@ function visibleStops(total, done, max) {
 
 const depotShort = name => String(name || 'Нефтебаза').replace(/^Нефтебаза\s*/, '') || 'Нефтебаза';
 
-/** Полоса маршрута: нефтебаза ■ — АЗС ● — АЗС ○; done — сколько точек пройдено, считая нефтебазу. */
 export function routeStrip(depot, stations, done = 0) {
   const names = [depotShort(depot), ...stations];
   const el = h('div.route-strip', { title: names.join(' → ') });
@@ -331,7 +300,6 @@ export function routeStrip(depot, stations, done = 0) {
   return el;
 }
 
-/** Маршрут рейса на доске: точки со временем, фактическим или плановым. */
 export function tripTrack(t) {
   const now = new Date();
   const stops = [...t.stops].sort((a, b) => a.seq_no - b.seq_no);
@@ -344,7 +312,7 @@ export function tripTrack(t) {
     if (i.gap) return h('div.gap', h('span.track-dot'), h('div', `ещё ${i.gap}`));
     const p = points[i];
     const d = new Date(p.actual || p.planned);
-    const date = d.toDateString() === lastDay ? '' : `, ${day(d)}`; // дата — только там, где она сменилась
+    const date = d.toDateString() === lastDay ? '' : `, ${day(d)}`;
     lastDay = d.toDateString();
     const following = shown[k + 1];
     const passed = p.actual && following !== undefined && !following.gap && points[following].actual;

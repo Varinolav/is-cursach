@@ -7,7 +7,6 @@ import lombok.Setter;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 
-/** Резервуар АЗС. */
 @Getter
 @Setter
 @Entity

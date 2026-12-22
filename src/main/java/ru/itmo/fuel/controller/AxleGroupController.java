@@ -8,7 +8,6 @@ import ru.itmo.fuel.service.CatalogService;
 
 import java.util.List;
 
-/** Оси и группы осей бензовозов. Просмотр — всем вошедшим пользователям, изменение — администратору (FR-03). */
 @RestController
 @RequestMapping("/api/axle-groups")
 @RequiredArgsConstructor

@@ -13,11 +13,6 @@ import java.math.BigDecimal;
 import java.util.*;
 import java.util.function.Predicate;
 
-/**
- * Рейсы: просмотр, утверждение (UC-01) и исполнение — загрузка, выезд, прибытие, допуск,
- * слив, приёмка, завершение (UC-02). Правила BR-xx проверяются триггерами и процедурами БД,
- * которые вызывают репозитории; здесь — права участников и допустимость переходов состояний.
- */
 @Service
 @RequiredArgsConstructor
 public class TripService {
@@ -35,21 +30,15 @@ public class TripService {
     private final AppUserRepository users;
     private final AuditService audit;
 
-    /** Поставка вместе с рейсом, АЗС и резервуаром — для проверки прав и состояния. */
     private record DeliveryContext(Delivery delivery, int tripId, int stationId, Tank tank) {
     }
 
-    // ---------- просмотр ----------
-
-    /** Рейсы, доступные пользователю: диспетчер — все, остальные — только связанные с ними. */
     public List<TripSummaryDto> list(CurrentUser user, boolean activeOnly) {
         boolean all = user.is(CurrentUser.DISPATCHER) || user.is(CurrentUser.ADMIN);
         List<TripSummaryDto> result = trips.findSummaries(all, user.depotId(), user.id(), user.stationId(), activeOnly);
-        // участники получают рейс только после утверждения плана (UC-01, шаг 8)
         return all ? result : result.stream().filter(t -> !"draft".equals(t.status())).toList();
     }
 
-    /** Карточка рейса: план загрузки, остановки и поставки, отклонения, проверка плана, история (FR-32). */
     public TripDetailsDto get(CurrentUser user, int id) {
         Trip trip = trip(id);
         checkAccess(user, trip);
@@ -69,13 +58,6 @@ public class TripService {
                 audit.history("trip", id));
     }
 
-    // ---------- UC-01: утверждение и отмена ----------
-
-    /**
-     * Утверждение плана (FR-15). Перед вызовом процедуры approve_trip повторно проверяется актуальность
-     * данных: машина доступна, заявки не отменены, объёмы помещаются в резервуары, продукт есть на нефтебазе
-     * (альтернатива А3). Пересечение рейсов машины и водителя проверяет триггер trg_trip_check (FR-16).
-     */
     @Transactional
     public void approve(CurrentUser user, int id) {
         audit.setUser(user.id());
@@ -91,7 +73,6 @@ public class TripService {
         trips.approveTrip(id);
     }
 
-    /** Отмена рейса до начала исполнения: поставки отменяются, заявки снова ожидают планирования. */
     @Transactional
     public void cancel(CurrentUser user, int id) {
         audit.setUser(user.id());
@@ -104,8 +85,6 @@ public class TripService {
         }
     }
 
-    // ---------- UC-02: загрузка на нефтебазе ----------
-
     @Transactional
     public void startLoading(CurrentUser user, int id) {
         audit.setUser(user.id());
@@ -114,7 +93,6 @@ public class TripService {
         trips.setStatus(id, "loading");
     }
 
-    /** Регистрация фактически загруженного объёма отсека (FR-18). */
     @Transactional
     public void setActualVolume(CurrentUser user, int tripId, int loadId, BigDecimal volume) {
         audit.setUser(user.id());
@@ -127,11 +105,6 @@ public class TripService {
         }
     }
 
-    /**
-     * Подтверждение завершения загрузки: сравнение факта с планом (FR-19) и проверка допустимости выезда
-     * функцией check_trip_plan. При расхождении без решения диспетчера нужно зарегистрировать
-     * отклонение (альтернатива А1).
-     */
     @Transactional
     public void confirmLoading(CurrentUser user, int id) {
         audit.setUser(user.id());
@@ -150,13 +123,11 @@ public class TripService {
                     "Фактическая загрузка не совпадает с планом. Зарегистрируйте отклонение для решения диспетчера",
                     mismatches);
         }
-        // время прибытия (BR-11) на этом шаге не проверяется: окна приёма проверены при утверждении
         List<String> violations = violations(id, code -> !code.equals("BR-11"));
         if (!violations.isEmpty()) {
             throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "Выезд недопустим при такой загрузке",
                     violations);
         }
-        // списание загруженного топлива с запаса нефтебазы
         Map<Integer, BigDecimal> loaded = new HashMap<>();
         for (CompartmentLoad load : loads.findByTripId(id)) {
             loaded.merge(load.getProductId(), load.getActualVolume(), BigDecimal::add);
@@ -173,8 +144,6 @@ public class TripService {
         return loads.findMismatches(tripId);
     }
 
-    // ---------- UC-02: действия водителя ----------
-
     @Transactional
     public void depart(CurrentUser user, int id) {
         audit.setUser(user.id());
@@ -184,10 +153,6 @@ public class TripService {
         requests.markInProgressByTrip(id);
     }
 
-    /**
-     * Отметка прибытия на очередную АЗС (FR-21): остановки проходятся по порядку плана — на предыдущих
-     * слив должен быть завершён, — а движение к АЗС допустимо по остаткам, массе и нагрузкам на оси.
-     */
     @Transactional
     public void arrive(CurrentUser user, int stopId) {
         audit.setUser(user.id());
@@ -211,10 +176,6 @@ public class TripService {
         deliveries.markArrived(stopId);
     }
 
-    /**
-     * Допуск к сливу (FR-22): оператор АЗС подтвердил резервуар и свободный объём,
-     * процедура admit_discharge проверяет отклонения, BR-12, насос и допустимость дальнейшего движения.
-     */
     @Transactional
     public void admit(CurrentUser user, int deliveryId) {
         audit.setUser(user.id());
@@ -226,7 +187,6 @@ public class TripService {
         deliveries.admitDischarge(deliveryId);
     }
 
-    /** Начало слива (FR-23); не более двух одновременных сливов проверяет триггер (BR-13). */
     @Transactional
     public void startDischarge(CurrentUser user, int deliveryId) {
         audit.setUser(user.id());
@@ -238,11 +198,6 @@ public class TripService {
         deliveries.startDischarge(deliveryId);
     }
 
-    /**
-     * Завершение слива с фактическим объёмом (FR-24). Триггер пересчитывает остаток в отсеке (FR-25);
-     * затем функция check_trip_plan проверяет допустимость дальнейшего движения — результат
-     * возвращается водителю.
-     */
     @Transactional
     public DischargeResultDto finishDischarge(CurrentUser user, int deliveryId, BigDecimal volume) {
         audit.setUser(user.id());
@@ -259,16 +214,10 @@ public class TripService {
             throw new BusinessException("Отпущенный объём больше доступного объёма резервуара (BR-12)");
         }
         deliveries.finishDischarge(deliveryId, volume);
-        // остатки в отсеках, масса и нагрузки на оси после слива
         List<String> warnings = violations(tripId, code -> Set.of("BR-06", "BR-09", "BR-10").contains(code));
         return new DischargeResultDto(warnings.isEmpty(), warnings);
     }
 
-    /**
-     * Приёмка топлива оператором АЗС (FR-29): процедура accept_delivery фиксирует результат, оприходует
-     * принятый объём и пересчитывает исполнение заявки (FR-30). Остаток резервуара увеличивается
-     * на принятый объём — в той же транзакции (NFR-04).
-     */
     @Transactional
     public void accept(CurrentUser user, int deliveryId, BigDecimal volume) {
         audit.setUser(user.id());
@@ -288,7 +237,6 @@ public class TripService {
         }
     }
 
-    /** Завершение рейса диспетчером (FR-31): условия проверяет процедура complete_trip. */
     @Transactional
     public void complete(CurrentUser user, int id, String residualAction) {
         audit.setUser(user.id());
@@ -299,13 +247,10 @@ public class TripService {
         trips.completeTrip(id, residualAction);
     }
 
-    // ---------- вспомогательное ----------
-
     public Trip trip(int id) {
         return trips.findById(id).orElseThrow(() -> BusinessException.notFound("Рейс"));
     }
 
-    /** Поставка вместе с рейсом, АЗС и резервуаром. */
     private DeliveryContext delivery(int id) {
         Delivery delivery = deliveries.findById(id).orElseThrow(() -> BusinessException.notFound("Поставка"));
         TripStop stop = stops.findById(delivery.getStopId()).orElseThrow();
@@ -314,7 +259,6 @@ public class TripService {
         return new DeliveryContext(delivery, stop.getTripId(), stop.getStationId(), tank);
     }
 
-    /** Рейс и АЗС поставки — для регистрации отклонения по поставке. */
     public int deliveryTripId(int deliveryId) {
         return delivery(deliveryId).tripId();
     }
@@ -327,14 +271,12 @@ public class TripService {
         return deviations.countByTripIdAndStatus(tripId, "open");
     }
 
-    /** Ожидание решения по отклонению блокирует дальнейший штатный переход рейса (UC-03, шаг 2). */
     private void requireNoOpenDeviations(int tripId) {
         if (openDeviations(tripId) > 0) {
             throw new BusinessException("По рейсу есть отклонение без решения диспетчера");
         }
     }
 
-    /** Возобновление приостановленного рейса, когда по нему не осталось открытых отклонений. */
     public void resumeIfNoOpenDeviations(int tripId) {
         if (openDeviations(tripId) == 0) {
             trips.resumeIfSuspended(tripId);
@@ -345,7 +287,6 @@ public class TripService {
         trips.setStatus(tripId, "suspended");
     }
 
-    /** Связан ли пользователь с рейсом как участник (оператор нефтебазы, водитель, оператор АЗС). */
     public boolean isParticipant(CurrentUser user, Trip trip) {
         if (user.is(CurrentUser.DEPOT_OPERATOR)) {
             return trip.getDepotId().equals(user.depotId());
@@ -368,7 +309,6 @@ public class TripService {
         }
     }
 
-    /** Нарушения из check_trip_plan в виде «код: описание», отобранные по коду правила. */
     private List<String> violations(int tripId, Predicate<String> codeFilter) {
         return trips.checkTripPlan(tripId).stream()
                 .filter(v -> codeFilter.test(v.ruleCode()))

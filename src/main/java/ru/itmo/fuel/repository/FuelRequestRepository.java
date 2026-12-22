@@ -8,10 +8,8 @@ import ru.itmo.fuel.entity.FuelRequest;
 
 import java.util.List;
 
-/** Заявки АЗС. */
 public interface FuelRequestRepository extends JpaRepository<FuelRequest, Integer> {
 
-    /** Заявки с итогами по строкам; stationId и status — необязательные фильтры. */
     @Query("""
             SELECT new ru.itmo.fuel.dto.RequestSummaryDto(r.id, r.stationId, s.name, r.status, r.createdAt,
                    r.submittedAt, r.comment,
@@ -24,7 +22,6 @@ public interface FuelRequestRepository extends JpaRepository<FuelRequest, Intege
             ORDER BY r.createdAt DESC, r.id DESC""")
     List<RequestSummaryDto> findSummaries(Integer stationId, String status);
 
-    /** Заявки рейса переходят в исполнение при выезде бензовоза. */
     @Modifying
     @Query(value = """
             UPDATE fuel_request SET status = 'in_progress'
@@ -34,7 +31,6 @@ public interface FuelRequestRepository extends JpaRepository<FuelRequest, Intege
                 WHERE s.trip_id = :tripId AND d.status <> 'cancelled')""", nativeQuery = true)
     void markInProgressByTrip(int tripId);
 
-    /** Запланированная заявка без действующих поставок снова ожидает планирования. */
     @Modifying
     @Query(value = """
             UPDATE fuel_request r SET status = 'submitted'
@@ -43,10 +39,6 @@ public interface FuelRequestRepository extends JpaRepository<FuelRequest, Intege
                               WHERE rl.request_id = r.id AND d.status <> 'cancelled')""", nativeQuery = true)
     void returnToSubmittedIfUnplanned(int requestId);
 
-    /**
-     * Пересчёт состояния заявки после отмены поставки по отклонению: если действующих поставок не осталось,
-     * заявка исполнена (принят минимум по всем строкам), частично исполнена или снова ожидает планирования.
-     */
     @Modifying
     @Query(value = """
             UPDATE fuel_request r SET status = CAST(CASE

@@ -1,6 +1,3 @@
-// Справочники администратора (FR-03, FR-04): АЗС, продукты, парк бензовозов с осями, отсеками и правилами
-// наполнения, пользователи. Общая форма создания и изменения записи.
-
 import {
   h, icon, get, post, put, del, role, navigate, toast, modal, confirmAction, errorCallout,
   L, n, kg, dec, numOrNull, ROLE, FILL_PURPOSE, pageHead, panel, table, field, input, select, checkbox,
@@ -8,12 +5,6 @@ import {
 } from '../core.js';
 import { productLabel, truckDiagram } from '../viz.js';
 
-// ---------- Форма записи ----------
-
-/**
- * fields: [{key, label, type: text|password|textarea|number|select|checkbox|multi|pairs, options, nullable,
- *           hint, placeholder, pairKey, pairValue, pairLabel}]
- */
 function buildForm(fields, value) {
   const getters = [];
   const rows = fields.map(f => {
@@ -77,7 +68,6 @@ function buildForm(fields, value) {
   return { node: h('div.form', rows), collect: () => Object.fromEntries(getters.map(([k, r]) => [k, r()])) };
 }
 
-/** Окно создания или изменения записи; при изменении можно удалить. */
 export function recordDialog({ title, fields, value = {}, fixed = {}, path, id, deletable = true, onDone, saveLabel }) {
   const form = buildForm(fields, value);
   const actions = [];
@@ -107,7 +97,6 @@ export function recordDialog({ title, fields, value = {}, fixed = {}, path, id, 
   modal({ title, body: form.node, actions, wide: fields.some(f => f.type === 'pairs' || f.type === 'multi') });
 }
 
-/** Панель справочника: таблица и кнопка добавления; строка открывает форму изменения. */
 export function crudPanel({ title, meta, items, columns, fields, path, fixed, deletable, rerender, empty, addLabel, editTitle }) {
   const admin = role('admin');
   const open = item => recordDialog({
@@ -120,7 +109,6 @@ export function crudPanel({ title, meta, items, columns, fields, path, fixed, de
     table(columns, items, { onRow: admin ? open : null, empty }));
 }
 
-/** Справочник на весь экран: заголовок с кнопкой добавления и список с поиском. */
 function crudPage({ title, sub, addLabel, key, filter, toolbar, search, placeholder, items, columns, fields, path, deletable, rerender, editTitle, empty }) {
   const open = item => recordDialog({
     title: item ? editTitle(item) : addLabel,
@@ -136,8 +124,6 @@ function crudPage({ title, sub, addLabel, key, filter, toolbar, search, placehol
     dataTable({ key, filter, toolbar, search, placeholder, columns, rows: items, onRow: admin ? open : null, empty }),
   ];
 }
-
-// ---------- АЗС ----------
 
 const coord = (a, b) => (a != null && b != null ? h('span.num.secondary', `${dec(a, 3)}; ${dec(b, 3)}`) : h('span.muted', '—'));
 
@@ -164,8 +150,6 @@ export async function stationsPage({ rerender }) {
   });
 }
 
-// ---------- Продукты ----------
-
 export async function productsPage({ rerender }) {
   const products = await get('/products');
   return crudPage({
@@ -183,8 +167,6 @@ export async function productsPage({ rerender }) {
     ],
   });
 }
-
-// ---------- Парк бензовозов ----------
 
 const truckFields = [
   { key: 'reg_number', label: 'Государственный номер', placeholder: 'А123ВС78' },
@@ -329,15 +311,12 @@ export async function truckPage({ params, rerender }) {
   ];
 }
 
-/** Подпись отсека на схеме: короткая, полный список продуктов — в таблице. */
 function compLabel(ids, pName, total) {
   if (!ids.length) return 'Без продуктов';
   if (ids.length === total) return 'Любой продукт';
   const text = ids.map(p => pName[p]).join(', ');
   return text.length > 14 ? `${ids.length} ${plural(ids.length, 'продукт', 'продукта', 'продуктов')}` : text;
 }
-
-// ---------- Пользователи ----------
 
 export async function usersPage({ query, rerender }) {
   const [users, roles, stations, depots] = await Promise.all([get('/users'), get('/roles'), get('/stations'), get('/depots')]);

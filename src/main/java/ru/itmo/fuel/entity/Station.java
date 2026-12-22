@@ -6,7 +6,6 @@ import lombok.Setter;
 
 import java.math.BigDecimal;
 
-/** АЗС. */
 @Getter
 @Setter
 @Entity

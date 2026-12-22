@@ -13,7 +13,6 @@ import ru.itmo.fuel.service.RequestService;
 
 import java.util.List;
 
-/** Заявки АЗС (UC-01, FR-05, FR-06, FR-08, FR-30, FR-32). */
 @RestController
 @RequestMapping("/api/requests")
 @RequiredArgsConstructor

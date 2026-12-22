@@ -7,13 +7,11 @@ import ru.itmo.fuel.entity.RequestLine;
 
 import java.util.List;
 
-/** Строки заявок. */
 public interface RequestLineRepository extends JpaRepository<RequestLine, Integer> {
     List<RequestLine> findByRequestIdOrderById(Integer requestId);
 
     void deleteByRequestId(Integer requestId);
 
-    /** Строки заявки: принятый объём и объём в работе по каждой строке (FR-30). */
     @Query("""
             SELECT new ru.itmo.fuel.dto.RequestLineDto(l.id, l.tankId, t.number, p.name, t.availableVolume,
                    l.minVolume, l.maxVolume, l.preferredVolume, l.windowStart, l.windowEnd, l.needsPump,

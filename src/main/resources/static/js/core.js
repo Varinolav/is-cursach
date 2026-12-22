@@ -1,7 +1,3 @@
-// Общие средства интерфейса: запросы к API, вход, построение DOM, форматы, подписи, окна и уведомления.
-
-// ---------- API и вход ----------
-
 const AUTH_KEY = 'fuel.auth';
 
 export const session = {
@@ -62,9 +58,6 @@ export function role(...names) {
   return !!session.user && names.includes(session.user.role);
 }
 
-// ---------- DOM ----------
-
-/** h('div.class#id', {attrs}, ...children) — элементы строятся без innerHTML, текст экранируется. */
 export function h(tag, attrs, ...children) {
   const [, name = 'div', rest = ''] = tag.match(/^([a-z0-9-]*)(.*)$/i);
   const el = document.createElement(name || 'div');
@@ -82,7 +75,7 @@ export function h(tag, attrs, ...children) {
     else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
     else if (k === 'value') el.value = v;
     else if (k === 'checked' || k === 'disabled' || k === 'selected' || k === 'required') el[k] = !!v;
-    else if (k === 'html') el.innerHTML = v; // только для собственных статичных SVG
+    else if (k === 'html') el.innerHTML = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
   append(el, children);
@@ -136,8 +129,6 @@ export function icon(name) {
   return svgNode(`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`);
 }
 
-// ---------- Форматы ----------
-
 const numFmt = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 const MONTHS = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
 
@@ -153,21 +144,18 @@ export function dt(v) {
   return `${day(v)}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** «8 дек», для другого года — «8 дек 2025». */
 export function day(v) {
   const d = new Date(v);
   const year = d.getFullYear() === new Date().getFullYear() ? '' : ` ${d.getFullYear()}`;
   return `${d.getDate()} ${MONTHS[d.getMonth()]}${year}`;
 }
 
-/** Продолжительность крупно: «25 мин», «6 ч», «12 дн». */
 export function duration(ms) {
   const min = Math.max(1, Math.round(ms / 60000));
   if (min < 60) return `${min} мин`;
   return min < 48 * 60 ? `${Math.round(min / 60)} ч` : `${Math.round(min / 1440)} дн`;
 }
 
-/** «Павлов Сергей Александрович» → «Павлов С. А.» */
 export function shortName(full) {
   if (!full) return 'водитель не назначен';
   const [last, ...rest] = full.split(/\s+/);
@@ -187,7 +175,6 @@ export function time(v) {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** Интервал: «24 дек, 08:00 – 18:00» в пределах дня, иначе две даты. */
 export function span(a, b) {
   if (!a && !b) return '—';
   if (!a || !b) return dt(a || b);
@@ -197,7 +184,6 @@ export function span(a, b) {
 
 const pad = x => String(x).padStart(2, '0');
 
-/** Значение для <input type="datetime-local"> по местному времени. */
 export function toLocalInput(v) {
   if (!v) return '';
   const d = new Date(v);
@@ -217,8 +203,6 @@ export function dayAt(offsetDays, hour) {
 
 export const numOrNull = v => (v === '' || v === null || v === undefined ? null : Number(String(v).replace(',', '.').replace(/\s/g, '')));
 
-// ---------- Подписи ----------
-
 export const ROLE = {
   admin: 'Администратор',
   dispatcher: 'Диспетчер',
@@ -227,7 +211,6 @@ export const ROLE = {
   driver: 'Водитель',
 };
 
-// level — заполнение метки состояния в процентах: чем дальше продвинулось дело, тем она полнее
 const S = (label, tone, level = 100) => ({ label, tone, level });
 
 export const REQUEST_STATUS = {
@@ -301,13 +284,6 @@ export function status(map, value) {
   return el;
 }
 
-// ---------- Окна ----------
-
-/**
- * Модальное окно. body — узел или функция (close) => узел.
- * actions: [{label, kind: 'primary'|'danger'|..., left, onClick: async (close) => {...}}].
- * Ошибка из onClick показывается в окне.
- */
 export function modal({ title, body, actions = [], wide = false }) {
   const dlg = h(`dialog.modal${wide ? '.wide' : ''}`);
   const errorBox = h('div');
@@ -366,7 +342,6 @@ export function toast(text, bad = false) {
   setTimeout(() => el.remove(), 3500);
 }
 
-/** Выполнить действие с уведомлением и перерисовкой экрана; ошибки показываются уведомлением. */
 export async function act(fn, done, rerender) {
   try {
     await fn();
@@ -378,15 +353,12 @@ export async function act(fn, done, rerender) {
   }
 }
 
-// ---------- Поля форм ----------
-
 export function field(label, control, hint) {
   return h('label.field', h('span', label), control, hint ? h('span.hint', hint) : null);
 }
 
 export function input(attrs = {}) {
   const numeric = attrs.type === 'number';
-  // числа вводятся в текстовом поле: так принимаются и запятая, и точка; разбирает numOrNull
   const { min, step, ...rest } = attrs;
   return h(`input.input${numeric ? '.num' : ''}`, { type: 'text', ...rest, ...(numeric ? { type: 'text', inputmode: 'decimal' } : {}) });
 }
@@ -399,8 +371,6 @@ export function select(options, value, attrs = {}) {
 export function checkbox(label, checked, attrs = {}) {
   return h('label.check', h('input', { type: 'checkbox', checked, ...attrs }), label);
 }
-
-// ---------- Разметка страниц ----------
 
 export function pageHead({ back, title, badge, sub, actions }) {
   return [
@@ -419,7 +389,6 @@ export function panel(title, meta, ...content) {
 
 const PAGE = 50;
 
-/** Нажатие на строку или карточку списка: мышью и с клавиатуры. */
 export function pressable(el, run) {
   el.tabIndex = 0;
   el.addEventListener('click', e => { if (!e.target.closest('button, a, input, label, select')) run(); });
@@ -443,7 +412,6 @@ function pager(total, page, size, go) {
     pages > 1 ? h('div', btn('prev', 'Предыдущая страница', page - 1), h('span.num', `${page + 1} / ${pages}`), btn('next', 'Следующая страница', page + 1)) : null);
 }
 
-/** Таблица внутри панели; длинная листается по страницам. */
 export function table(columns, rows, { onRow, rowClass, empty = 'Записей нет', size = PAGE } = {}) {
   if (!rows.length) return h('div.panel-empty', empty);
   const body = h('tbody');
@@ -462,17 +430,12 @@ export function table(columns, rows, { onRow, rowClass, empty = 'Записей 
   return h('div', wrap, foot);
 }
 
-// ---------- Большие списки: поиск, сортировка, страницы ----------
-
-// поиск, сортировка и страница каждого списка сохраняются, пока пользователь ходит по карточкам
 const listState = new Map();
 export function resetLists() { listState.clear(); }
 
-// госномера набирают и латиницей: похожие буквы приводятся к кириллице
 const LOOKALIKE = { a: 'а', b: 'в', e: 'е', k: 'к', m: 'м', h: 'н', o: 'о', p: 'р', c: 'с', t: 'т', y: 'у', x: 'х' };
 const normalize = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е').replace(/[abekmhopctyx]/g, c => LOOKALIKE[c]);
 
-/** Отбор: каждое слово запроса должно встретиться в тексте записи. */
 export function matcher(items, text) {
   const index = new Map(items.map(r => [r, normalize(text(r))]));
   return q => {
@@ -488,16 +451,10 @@ export function searchInput(placeholder, value, onInput) {
 
 function compare(a, b) {
   const ea = a === null || a === undefined || a === '', eb = b === null || b === undefined || b === '';
-  if (ea || eb) return ea - eb; // пустые — в конце при любом направлении
+  if (ea || eb) return ea - eb;
   return typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), 'ru', { numeric: true });
 }
 
-/**
- * Список на весь экран: шапка и листание закреплены, прокручиваются строки.
- * key — имя списка для запоминания состояния, filter — внешний фильтр (при смене — первая страница),
- * search(r) — текст для поиска, columns[].sort(r) — значение для сортировки,
- * group(r) => {key, node} — подзаголовки групп (записи уже упорядочены по группам).
- */
 export function dataTable({ key, filter = '', columns, rows, toolbar, search, placeholder = 'Поиск', onRow, rowClass, empty = 'Записей нет', group, foot, fill = true, size = PAGE }) {
   const st = listState.get(key) || { q: '', page: 0, col: null, desc: false };
   if (st.filter !== filter) { st.filter = filter; st.page = 0; }
@@ -562,7 +519,6 @@ export function dataTable({ key, filter = '', columns, rows, toolbar, search, pl
     toolbar || searchEl ? h('div.toolbar', toolbar, searchEl) : null, wrap, none, footEl, foot);
 }
 
-/** Карточки порциями: первые size и кнопка «Показать ещё». */
 export function portion(items, render, size, listEl) {
   let shown = 0;
   const more = h('button.btn', { type: 'button', onclick: () => next() });
@@ -578,7 +534,6 @@ export function portion(items, render, size, listEl) {
   return [listEl, box];
 }
 
-/** Не больше шести запросов одновременно: списки рейсов дочитывают подробности по каждому. */
 const queue = [];
 let running = 0;
 export function limited(run) {
@@ -591,7 +546,6 @@ function pump() {
   while (running < 6 && queue.length) { running++; queue.shift()(); }
 }
 
-/** Текст в одну строку; полностью — во всплывающей подсказке. */
 export const clip = text => h('div.clip.secondary', { title: text || null }, text || '');
 
 export function facts(pairs) {
@@ -600,7 +554,6 @@ export function facts(pairs) {
 
 const ACTION = { insert: 'Создание', update: 'Изменение', delete: 'Удаление' };
 
-/** Журнал операций: действие и состояние после него; statusMap переводит код состояния в подпись. */
 export function history(items, statusMap = {}) {
   if (!items?.length) return h('div.panel-empty', 'Операций пока нет');
   const LAST = 8;

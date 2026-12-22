@@ -11,7 +11,6 @@ import ru.itmo.fuel.service.TankService;
 
 import java.util.List;
 
-/** Резервуары АЗС: справочник администратора и замер оператором АЗС (FR-07). */
 @RestController
 @RequestMapping("/api/tanks")
 @RequiredArgsConstructor
@@ -41,7 +40,6 @@ public class TankController {
         tanks.delete(id);
     }
 
-    /** Оператор АЗС регистрирует текущий остаток и доступный объём приёма своего резервуара. */
     @PutMapping("/{id}/measurement")
     @PreAuthorize("hasRole('STATION_OPERATOR')")
     public TankDto measure(@AuthenticationPrincipal CurrentUser user, @PathVariable int id,

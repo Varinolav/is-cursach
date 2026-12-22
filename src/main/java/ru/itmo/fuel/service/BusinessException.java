@@ -7,7 +7,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Нарушение правила предметной области или прав доступа; сообщение показывается пользователю. */
 @Getter
 public class BusinessException extends RuntimeException {
     private final HttpStatus status;

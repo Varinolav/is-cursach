@@ -13,10 +13,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Справочники (FR-03): продукты, нефтебазы с запасами, АЗС, группы осей, отсеки с разрешёнными продуктами
- * и долями нагрузки на оси, правила наполнения отсеков. Права на изменение проверяют контроллеры.
- */
 @Service
 @RequiredArgsConstructor
 public class CatalogService {
@@ -28,8 +24,6 @@ public class CatalogService {
     private final AxleGroupRepository axleGroups;
     private final CompartmentRepository compartments;
     private final CompartmentFillRuleRepository fillRules;
-
-    // ---------- продукты ----------
 
     public List<ProductDto> products() {
         return products.findAll(BY_ID).stream().map(CatalogService::toDto).toList();
@@ -52,8 +46,6 @@ public class CatalogService {
     private static ProductDto toDto(Product p) {
         return new ProductDto(p.getId(), p.getName(), p.getDensity());
     }
-
-    // ---------- нефтебазы и запасы ----------
 
     public List<DepotDto> depots() {
         return depots.findAll(BY_ID).stream().map(CatalogService::toDto).toList();
@@ -91,8 +83,6 @@ public class CatalogService {
         return new DepotDto(d.getId(), d.getName(), d.getAddress(), d.getLatitude(), d.getLongitude(), stock);
     }
 
-    // ---------- АЗС ----------
-
     public List<StationDto> stations() {
         return stations.findAll(BY_ID).stream().map(CatalogService::toDto).toList();
     }
@@ -119,8 +109,6 @@ public class CatalogService {
                 s.getServiceMinutes());
     }
 
-    // ---------- группы осей ----------
-
     public List<AxleGroupDto> axleGroups() {
         return axleGroups.findAll(BY_ID).stream().map(CatalogService::toDto).toList();
     }
@@ -144,8 +132,6 @@ public class CatalogService {
     private static AxleGroupDto toDto(AxleGroup g) {
         return new AxleGroupDto(g.getId(), g.getTruckId(), g.getName(), g.getEmptyLoad(), g.getMaxLoad());
     }
-
-    // ---------- отсеки ----------
 
     public List<CompartmentDto> compartments() {
         return compartments.findAll(BY_ID).stream().map(CatalogService::toDto).toList();
@@ -184,8 +170,6 @@ public class CatalogService {
                 .toList();
         return new CompartmentDto(c.getId(), c.getTruckId(), c.getNumber(), c.getCapacity(), productIds, axleLoads);
     }
-
-    // ---------- правила наполнения отсеков ----------
 
     public List<FillRuleDto> fillRules() {
         return fillRules.findAll(BY_ID).stream().map(CatalogService::toDto).toList();

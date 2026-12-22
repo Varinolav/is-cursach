@@ -11,7 +11,6 @@ import ru.itmo.fuel.service.TripService;
 
 import java.util.List;
 
-/** Планирование (UC-01) и исполнение рейса (UC-02). */
 @RestController
 @RequestMapping("/api")
 @RequiredArgsConstructor
@@ -29,8 +28,6 @@ public class TripController {
     public TripDetailsDto get(@AuthenticationPrincipal CurrentUser user, @PathVariable int id) {
         return trips.get(user, id);
     }
-
-    // --- диспетчер ---
 
     @PostMapping("/trips/plan")
     @PreAuthorize("hasRole('DISPATCHER')")
@@ -57,8 +54,6 @@ public class TripController {
         trips.complete(user, id, dto.residualAction());
     }
 
-    // --- оператор нефтебазы ---
-
     @PostMapping("/trips/{id}/start-loading")
     @PreAuthorize("hasRole('DEPOT_OPERATOR')")
     public void startLoading(@AuthenticationPrincipal CurrentUser user, @PathVariable int id) {
@@ -77,8 +72,6 @@ public class TripController {
     public void confirmLoading(@AuthenticationPrincipal CurrentUser user, @PathVariable int id) {
         trips.confirmLoading(user, id);
     }
-
-    // --- водитель ---
 
     @PostMapping("/trips/{id}/depart")
     @PreAuthorize("hasRole('DRIVER')")
@@ -104,8 +97,6 @@ public class TripController {
                                               @RequestBody VolumeInput dto) {
         return trips.finishDischarge(user, id, dto.volume());
     }
-
-    // --- оператор АЗС ---
 
     @PostMapping("/deliveries/{id}/admit")
     @PreAuthorize("hasRole('STATION_OPERATOR')")

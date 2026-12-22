@@ -8,7 +8,6 @@ import ru.itmo.fuel.service.CatalogService;
 
 import java.util.List;
 
-/** Правила наполнения отсеков при загрузке и в пути. Просмотр — всем вошедшим пользователям, изменение — администратору (FR-03). */
 @RestController
 @RequestMapping("/api/fill-rules")
 @RequiredArgsConstructor

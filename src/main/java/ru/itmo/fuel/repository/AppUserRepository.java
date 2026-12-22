@@ -11,10 +11,8 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 
-/** Пользователи. */
 public interface AppUserRepository extends JpaRepository<AppUser, Integer> {
 
-    /** Учётная запись с названием роли — для входа в систему. */
     @Query("""
             SELECT new ru.itmo.fuel.security.CurrentUser(u.id, u.login, u.passwordHash, u.fullName, r.name,
                    u.stationId, u.depotId, u.active)
@@ -28,7 +26,6 @@ public interface AppUserRepository extends JpaRepository<AppUser, Integer> {
             WHERE r.name = 'driver' AND u.active = true ORDER BY u.id""")
     List<DriverDto> findActiveDrivers();
 
-    /** Активные водители без пересекающихся рейсов в интервале. */
     @Query("""
             SELECT u.id FROM AppUser u JOIN AppRole r ON r.id = u.roleId
             WHERE r.name = 'driver' AND u.active = true

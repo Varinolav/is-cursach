@@ -7,10 +7,8 @@ import ru.itmo.fuel.entity.Tank;
 
 import java.math.BigDecimal;
 
-/** Резервуары АЗС. */
 public interface TankRepository extends JpaRepository<Tank, Integer> {
 
-    /** Оприходование принятого объёма: остаток растёт, доступный для приёма объём уменьшается. */
     @Modifying
     @Query(value = """
             UPDATE tank SET current_volume = least(current_volume + :volume, capacity),

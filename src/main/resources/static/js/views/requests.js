@@ -1,5 +1,3 @@
-// Заявки АЗС (UC-01): список, карточка с исполнением и историей, создание и изменение черновика.
-
 import {
   h, icon, get, post, put, session, role, navigate, act, toast, confirmAction, errorCallout,
   L, n, dt, span, toLocalInput, fromLocalInput, dayAt, numOrNull,
@@ -157,8 +155,6 @@ function lineTank(r, lineId) {
   const l = r.lines.find(x => x.id === lineId);
   return l ? h('span', `№ ${l.tank_number} · ${l.product_name}`) : '—';
 }
-
-// ---------- Создание и изменение ----------
 
 export async function requestFormPage({ params }) {
   const id = params[0];

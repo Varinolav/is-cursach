@@ -7,7 +7,6 @@ import org.hibernate.annotations.DynamicInsert;
 
 import java.time.OffsetDateTime;
 
-/** Остановка рейса на АЗС. */
 @Getter
 @Setter
 @Entity

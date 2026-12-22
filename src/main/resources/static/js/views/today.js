@@ -1,7 +1,3 @@
-// «Сегодня» — доска диспетчера: что ждёт решения, где рейсы и что в цистернах, ближайшие прибытия на АЗС.
-// Страница появляется сразу после сводки, подробности рейсов дочитываются порциями:
-// доска работает и при сотнях активных рейсов.
-
 import {
   h, get, navigate, limited, pressable, L, n, time, day, dt, duration, plural, shortName,
   TRIP_STATUS, DEVIATION_TYPE, status, panel,
@@ -11,9 +7,9 @@ import { productLabel, tripTrack, tanker, compartmentsOf } from '../viz.js';
 const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 const DAYS = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
 
-const ON_BOARD = 6;    // рейсов на доске сразу и по кнопке «Показать ещё»
-const PROBE = 40;      // по стольким ближайшим рейсам собираются прибытия
-const IN_FEED = 5;     // строк в каждом перечне под доской
+const ON_BOARD = 6;
+const PROBE = 40;
+const IN_FEED = 5;
 const NOT_POURED = ['planned', 'arrived', 'admitted', 'discharging', 'measured'];
 
 export async function todayPage() {
@@ -33,7 +29,6 @@ export async function todayPage() {
     return cache.get(t.id);
   };
 
-  // порядок доски: сначала то, где нужен диспетчер, затем опаздывающие, в пути и готовящиеся
   const overdue = t => new Date(t.actual_start ? t.planned_end : t.planned_start) < now;
   const rank = t => (t.status === 'suspended' || Number(t.open_deviations) > 0 ? 0 : overdue(t) ? 1 : t.status === 'in_progress' ? 2 : 3);
   const board = [...active].sort((a, b) => rank(a) - rank(b));
@@ -77,7 +72,6 @@ export async function todayPage() {
     ].filter(Boolean));
   };
 
-  // сначала рейсы на доске, затем прибытия; страница их не ждёт
   if (active.length) {
     showMore().catch(() => foot.replaceChildren(h('span.late', 'Не удалось загрузить рейсы, обновите страницу')));
   }
@@ -122,7 +116,6 @@ function arrivalRow({ t, s, at }, now) {
       s.deliveries.length > 3 ? h('span.muted', `и ещё ${s.deliveries.length - 3}`) : null));
 }
 
-/** Рейс на доске: кто едет, что в цистерне, где по маршруту и что дальше. */
 function boardRow(t, compartments, now) {
   const comps = compartmentsOf(t, compartments);
   const sum = key => t.loads.reduce((s, l) => s + Number(l[key] || 0), 0);
