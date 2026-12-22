@@ -3,7 +3,7 @@
 
 
 -- Показывает свободные бензовозы на указанный промежуток времени.
--- Убирает недоступные машины и машины с пересекающимися неотменёнными рейсами.
+-- Убирает недоступные машины и машины с пересекающимися рейсами, которые не завершены и не отменены.
 -- Для каждой показывает номер, общую вместимость отсеков, наличие насоса и измерительной системы.
 CREATE FUNCTION available_trucks(p_from timestamptz, p_to timestamptz)
 RETURNS TABLE (truck_id int, reg_number varchar, total_capacity numeric,
@@ -13,7 +13,7 @@ RETURNS TABLE (truck_id int, reg_number varchar, total_capacity numeric,
     JOIN truck_parameters tp ON tp.truck_id = tk.id
     WHERE tk.is_available
       AND NOT EXISTS (SELECT 1 FROM trip t
-                      WHERE t.truck_id = tk.id AND t.status <> 'cancelled'
+                      WHERE t.truck_id = tk.id AND t.status NOT IN ('completed', 'cancelled')
                         AND t.planned_start < p_to AND t.planned_end > p_from)
     GROUP BY tk.id, tp.has_pump, tp.has_meter
     ORDER BY tk.id;

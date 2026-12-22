@@ -32,7 +32,7 @@ public interface AppUserRepository extends JpaRepository<AppUser, Integer> {
     @Query("""
             SELECT u.id FROM AppUser u JOIN AppRole r ON r.id = u.roleId
             WHERE r.name = 'driver' AND u.active = true
-              AND NOT EXISTS (SELECT 1 FROM Trip t WHERE t.driverId = u.id AND t.status <> 'cancelled'
+              AND NOT EXISTS (SELECT 1 FROM Trip t WHERE t.driverId = u.id AND t.status NOT IN ('completed', 'cancelled')
                               AND t.plannedStart < :to AND t.plannedEnd > :from)
             ORDER BY u.id""")
     List<Integer> findFreeDriverIds(OffsetDateTime from, OffsetDateTime to);

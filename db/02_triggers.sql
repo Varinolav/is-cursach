@@ -51,9 +51,9 @@ BEGIN
                    WHERE u.id = NEW.driver_id AND r.name = 'driver') THEN
         RAISE EXCEPTION 'Пользователь % не является водителем', NEW.driver_id;
     END IF;
-    IF NEW.status <> 'cancelled' AND EXISTS (
+    IF NEW.status NOT IN ('completed', 'cancelled') AND EXISTS (
         SELECT 1 FROM trip t
-        WHERE t.id <> NEW.id AND t.status <> 'cancelled'
+        WHERE t.id <> NEW.id AND t.status NOT IN ('completed', 'cancelled')
           AND (t.truck_id = NEW.truck_id OR t.driver_id = NEW.driver_id)
           AND t.planned_start < NEW.planned_end
           AND t.planned_end > NEW.planned_start) THEN
@@ -65,7 +65,7 @@ END $$ LANGUAGE plpgsql;
 -- Проверяет назначение рейса.
 -- Назначенный водитель должен иметь роль водителя.
 -- Нельзя назначить машину или водителя на два пересекающихся по времени рейса,
--- если эти рейсы не отменены.
+-- если эти рейсы не завершены и не отменены.
 CREATE TRIGGER trg_trip_check
     BEFORE INSERT OR UPDATE OF truck_id, driver_id, planned_start, planned_end, status
     ON trip
